@@ -60,7 +60,7 @@ namespace CardDiy
             StartStudioBridge(ctx);
 #endif
 
-            ctx.Log.Info("卡牌 DIY 工作台 v0.4.1 已加载，当前卡库 " + _library.Count.ToString(CultureInfo.InvariantCulture) + " 张牌（按 F9 打开独立桌面窗）");
+            ctx.Log.Info("卡牌 DIY 工作台 v0.4.2 已加载，当前卡库 " + _library.Count.ToString(CultureInfo.InvariantCulture) + " 张牌（按 F9 打开独立桌面窗）");
         }
 
         public override void OnGameReady()
@@ -134,7 +134,7 @@ namespace CardDiy
                     return;
                 }
                 string mode;
-                if (Game.StudioLauncher.OpenExternalWindow(Context, _bridge.Port, out mode))
+                if (Game.StudioLauncher.OpenExternalWindow(Context, _bridge.Port, _bridge.SessionToken, out mode))
                 {
                     NotifyUser("已打开 DIY 独立工作台（" + mode + "）");
                 }

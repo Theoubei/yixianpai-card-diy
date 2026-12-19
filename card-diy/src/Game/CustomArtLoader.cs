@@ -42,10 +42,17 @@ namespace CardDiy.Game
                 return false;
             }
 
-            string fullPath = DiyFileStorage.ResolveImagePath(_exportFolderName, pathOrFileName);
+            string fullPath;
+            string normName;
+            string resolveErr;
+            if (!DiyFileStorage.TryResolveManagedImagePath(_exportFolderName, pathOrFileName, out fullPath, out normName, out resolveErr))
+            {
+                error = (resolveErr ?? "非法图片路径") + "（已回退原版立绘）";
+                return false;
+            }
             if (!File.Exists(fullPath))
             {
-                error = "找不到图片：" + Path.GetFileName(pathOrFileName) + "（已回退原版立绘）";
+                error = "找不到图片：" + normName + "（已回退原版立绘）";
                 return false;
             }
 

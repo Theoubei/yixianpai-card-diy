@@ -2,7 +2,7 @@
 
 基于 [Airexplosion/yixianpai-mod-sdk](https://github.com/Airexplosion/yixianpai-mod-sdk) 构建的**独立桌面窗口**卡牌 DIY 工作台（单 `.zip` 零外部软件依赖）。
 
-## 核心功能（v0.4.1）
+## 核心功能（v0.4.2）
 
 - **脱离游戏小窗的独立桌面工作台**：
   - Mod 内置仅监听 `127.0.0.1` 的非阻塞本机服务，按 **`F9`**（或点游戏右上角极简入口按钮）打开独立桌面工作台（可自由缩放、移动、拖到副屏）。
@@ -27,4 +27,4 @@
 powershell -ExecutionPolicy Bypass -File .\card-diy\build.ps1 -Pack
 ```
 
-打包产物位于 `card-diy/dist/com.cuanbei.carddiy-0.4.1.zip`，导入「弈仙牌 MOD 管理器」即可实机体验。
+打包产物位于 `card-diy/dist/com.cuanbei.carddiy-0.4.2.zip`，导入「弈仙牌 MOD 管理器」即可实机体验。

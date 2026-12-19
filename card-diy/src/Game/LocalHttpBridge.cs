@@ -34,6 +34,9 @@ namespace CardDiy.Game
             public string Method;
             public string Path;
             public string RawQuery;
+            public string HostHeader;
+            public string OriginHeader;
+            public string TokenHeader;
             public bool WaitingAsync;
             public byte[] SendBuf;
             public int SendOffset;
@@ -55,6 +58,7 @@ namespace CardDiy.Game
 
         Socket _listener;
         int _port;
+        string _sessionToken = "";
 
         public LocalHttpBridge(ModContext ctx, CardDiyMod mod, OffscreenCardStudio studio)
         {
@@ -64,6 +68,7 @@ namespace CardDiy.Game
         }
 
         public int Port { get { return _port; } }
+        public string SessionToken { get { return _sessionToken; } }
         public bool IsRunning { get { return _listener != null && _port > 0; } }
 
         public bool Start(int preferredPort)
@@ -83,7 +88,8 @@ namespace CardDiy.Game
                     sock.Listen(16);
                     _listener = sock;
                     _port = candidate;
-                    _ctx.Log.Info("本地工作台服务已启动：http://127.0.0.1:" + _port.ToString(CultureInfo.InvariantCulture) + "/");
+                    _sessionToken = ManagedPathGuard.GenerateSessionTokenHex();
+                    _ctx.Log.Info("本地工作台服务已启动：http://127.0.0.1:" + _port.ToString(CultureInfo.InvariantCulture) + "/（已启用随机会话令牌保护）");
                     return true;
                 }
                 catch (Exception)
@@ -109,6 +115,7 @@ namespace CardDiy.Game
                 _listener = null;
             }
             _port = 0;
+            _sessionToken = "";
         }
 
         public void Tick()
@@ -262,17 +269,32 @@ namespace CardDiy.Game
             }
 
             c.ContentLength = 0;
+            c.HostHeader = "";
+            c.OriginHeader = "";
+            c.TokenHeader = "";
             for (int i = 1; i < lines.Length; i++)
             {
                 int colon = lines[i].IndexOf(':');
                 if (colon <= 0) continue;
                 string name = lines[i].Substring(0, colon).Trim();
+                string val = lines[i].Substring(colon + 1).Trim();
                 if (string.Equals(name, "Content-Length", StringComparison.OrdinalIgnoreCase))
                 {
-                    string val = lines[i].Substring(colon + 1).Trim();
                     int cl;
                     if (int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out cl) && cl > 0)
                         c.ContentLength = cl;
+                }
+                else if (string.Equals(name, "Host", StringComparison.OrdinalIgnoreCase))
+                {
+                    c.HostHeader = val;
+                }
+                else if (string.Equals(name, "Origin", StringComparison.OrdinalIgnoreCase))
+                {
+                    c.OriginHeader = val;
+                }
+                else if (string.Equals(name, "X-CardDiy-Token", StringComparison.OrdinalIgnoreCase))
+                {
+                    c.TokenHeader = val;
                 }
             }
 
@@ -320,13 +342,41 @@ namespace CardDiy.Game
         {
             try
             {
-                if (c.Method == "OPTIONS")
+                // 1. 严格校验 Host 为 127.0.0.1:<port>，防止 DNS rebinding
+                if (!ManagedPathGuard.IsValidLoopbackHost(c.HostHeader, _port))
                 {
-                    QueueResponse(c, 204, "No Content", "text/plain", new byte[0], null);
+                    QueueJson(c, 403, "{\"ok\":false,\"error\":\"非法 Host 头\"}");
+                    return;
+                }
+
+                // 2. 禁止跨源访问（若存在 Origin 头则必须严格同源）
+                if (!ManagedPathGuard.IsAllowedSameOrigin(c.OriginHeader, _port))
+                {
+                    QueueJson(c, 403, "{\"ok\":false,\"error\":\"禁止跨源访问\"}");
                     return;
                 }
 
                 string path = c.Path ?? "/";
+
+                // 3. 校验启动期随机会话令牌（支持 X-CardDiy-Token 请求头或 ?token= 查询参数）
+                string suppliedToken = !string.IsNullOrEmpty(c.TokenHeader)
+                    ? c.TokenHeader
+                    : GetQueryParam(c.RawQuery, "token");
+                if (!ManagedPathGuard.FixedTimeEquals(_sessionToken, suppliedToken))
+                {
+                    if (c.Method == "GET" && (path == "/" || path == "/index.html"))
+                    {
+                        byte[] deniedHtml = Encoding.UTF8.GetBytes(
+                            "<!DOCTYPE html><meta charset=\"utf-8\"><title>需要会话令牌</title>"
+                            + "<body style=\"background:#0d131a;color:#e6eef7;font-family:sans-serif;padding:32px\">"
+                            + "<h2>访问被拒绝（403）</h2>"
+                            + "<p>本地卡牌 DIY 工作台已启用随机会话令牌保护，请在《弈仙牌》游戏内按 <b>F9</b>（或点击右上角「DIY工作台」按钮）重新打开。</p></body>");
+                        QueueResponse(c, 403, "Forbidden", "text/html; charset=utf-8", deniedHtml, null);
+                        return;
+                    }
+                    QueueJson(c, 403, "{\"ok\":false,\"error\":\"会话令牌无效或缺失，请在游戏内按 F9 重新打开工作台\"}");
+                    return;
+                }
 
                 if (c.Method == "GET" && (path == "/" || path == "/index.html"))
                 {
@@ -337,7 +387,7 @@ namespace CardDiy.Game
 
                 if (c.Method == "GET" && path == "/api/ping")
                 {
-                    QueueJson(c, 200, "{\"ok\":true,\"version\":\"0.4.1\",\"port\":" + _port.ToString(CultureInfo.InvariantCulture) + "}");
+                    QueueJson(c, 200, "{\"ok\":true,\"version\":\"0.4.2\",\"port\":" + _port.ToString(CultureInfo.InvariantCulture) + "}");
                     return;
                 }
 
@@ -449,7 +499,7 @@ namespace CardDiy.Game
             List<string> images = DiyFileStorage.ListImageFileNames(folder);
 
             var sb = new StringBuilder(2048);
-            sb.Append("{\"ok\":true,\"version\":\"0.4.1\",\"selectedIndex\":");
+            sb.Append("{\"ok\":true,\"version\":\"0.4.2\",\"selectedIndex\":");
             sb.Append(_mod.Library.SelectedIndex.ToString(CultureInfo.InvariantCulture));
             sb.Append(",\"defaultAuthor\":");
             sb.Append(DiyCardJson.EscapeString(_mod.DefaultAuthor));
@@ -598,8 +648,15 @@ namespace CardDiy.Game
         void HandleGetImageFile(ClientConn c)
         {
             string rawName = GetQueryParam(c.RawQuery, "name");
-            string fullPath = DiyFileStorage.ResolveImagePath(_mod.ExportFolderName, rawName);
-            if (string.IsNullOrEmpty(fullPath) || !File.Exists(fullPath))
+            string fullPath;
+            string normName;
+            string resolveErr;
+            if (!DiyFileStorage.TryResolveManagedImagePath(_mod.ExportFolderName, rawName, out fullPath, out normName, out resolveErr))
+            {
+                QueueJson(c, 403, "{\"ok\":false,\"error\":" + DiyCardJson.EscapeString(resolveErr ?? "非法图片路径") + "}");
+                return;
+            }
+            if (!File.Exists(fullPath))
             {
                 QueueJson(c, 404, "{\"ok\":false,\"error\":\"找不到图片文件\"}");
                 return;
@@ -619,11 +676,17 @@ namespace CardDiy.Game
                 return;
             }
             string rawPath = ReadStringProp(req, "path", "");
-            string normalized = DiyFileStorage.NormalizeUserPath(rawPath);
-            string fullPath = DiyFileStorage.ResolveImagePath(_mod.ExportFolderName, normalized);
-            if (string.IsNullOrEmpty(fullPath) || !File.Exists(fullPath))
+            string fullPath;
+            string normName;
+            string resolveErr;
+            if (!DiyFileStorage.TryResolveManagedImagePath(_mod.ExportFolderName, rawPath, out fullPath, out normName, out resolveErr))
             {
-                QueueJson(c, 200, "{\"ok\":false,\"normalizedPath\":" + DiyCardJson.EscapeString(normalized) + ",\"error\":\"找不到该路径对应的图片文件\"}");
+                QueueJson(c, 200, "{\"ok\":false,\"normalizedPath\":\"\",\"error\":" + DiyCardJson.EscapeString(resolveErr ?? "仅允许使用 Images/ 目录内的 .png 文件") + "}");
+                return;
+            }
+            if (!File.Exists(fullPath))
+            {
+                QueueJson(c, 200, "{\"ok\":false,\"normalizedPath\":" + DiyCardJson.EscapeString(normName) + ",\"error\":\"Images/ 目录内找不到该图片文件\"}");
                 return;
             }
 
@@ -632,11 +695,11 @@ namespace CardDiy.Game
             string decodeErr;
             if (!PngDecoder.Decode(bytes, 1024, out img, out decodeErr))
             {
-                QueueJson(c, 200, "{\"ok\":false,\"normalizedPath\":" + DiyCardJson.EscapeString(normalized) + ",\"error\":" + DiyCardJson.EscapeString(decodeErr) + "}");
+                QueueJson(c, 200, "{\"ok\":false,\"normalizedPath\":" + DiyCardJson.EscapeString(normName) + ",\"error\":" + DiyCardJson.EscapeString(decodeErr) + "}");
                 return;
             }
 
-            QueueJson(c, 200, "{\"ok\":true,\"normalizedPath\":" + DiyCardJson.EscapeString(normalized)
+            QueueJson(c, 200, "{\"ok\":true,\"normalizedPath\":" + DiyCardJson.EscapeString(normName)
                 + ",\"width\":" + img.Width.ToString(CultureInfo.InvariantCulture)
                 + ",\"height\":" + img.Height.ToString(CultureInfo.InvariantCulture) + "}");
         }
@@ -699,6 +762,11 @@ namespace CardDiy.Game
             string fileName = GetQueryParam(c.RawQuery, "name");
             if (string.IsNullOrEmpty(fileName)) fileName = "diy_card_anim";
             byte[] gifBytes = ReadBodyBytes(c);
+            if (!ManagedPathGuard.IsValidGifHeader(gifBytes))
+            {
+                QueueJson(c, 400, "{\"ok\":false,\"error\":\"无效的 GIF 数据\"}");
+                return;
+            }
             string saved;
             string err;
             if (DiyFileStorage.SaveGifBytes(_mod.ExportFolderName, fileName, gifBytes, out saved, out err))
@@ -778,7 +846,10 @@ namespace CardDiy.Game
 
         void QueueJson(ClientConn c, int statusCode, string json)
         {
-            string reason = statusCode == 200 ? "OK" : (statusCode == 400 ? "Bad Request" : (statusCode == 404 ? "Not Found" : "Error"));
+            string reason = statusCode == 200 ? "OK"
+                : (statusCode == 400 ? "Bad Request"
+                : (statusCode == 403 ? "Forbidden"
+                : (statusCode == 404 ? "Not Found" : "Error")));
             byte[] payload = Encoding.UTF8.GetBytes(json ?? "{}");
             QueueResponse(c, statusCode, reason, "application/json; charset=utf-8", payload, null);
         }
@@ -795,7 +866,7 @@ namespace CardDiy.Game
             hdr.Append(contentType);
             hdr.Append("\r\nContent-Length: ");
             hdr.Append(safeBody.Length.ToString(CultureInfo.InvariantCulture));
-            hdr.Append("\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: X-Diy-Saved-Path, X-Diy-Warning, X-Diy-Native\r\nConnection: close\r\n");
+            hdr.Append("\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n");
             if (!string.IsNullOrEmpty(extraHeaders)) hdr.Append(extraHeaders);
             hdr.Append("\r\n");
 

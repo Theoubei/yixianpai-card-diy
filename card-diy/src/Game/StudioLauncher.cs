@@ -23,14 +23,17 @@ namespace CardDiy.Game
             @"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"
         };
 
-        public static string BuildStudioUrl(int port)
+        public static string BuildStudioUrl(int port, string sessionToken)
         {
-            return "http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture) + "/";
+            string baseUrl = "http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture) + "/";
+            if (string.IsNullOrEmpty(sessionToken)) return baseUrl;
+            return baseUrl + "?token=" + Uri.EscapeDataString(sessionToken);
         }
 
-        public static bool OpenExternalWindow(ModContext ctx, int port, out string modeDesc)
+        public static bool OpenExternalWindow(ModContext ctx, int port, string sessionToken, out string modeDesc)
         {
-            string url = BuildStudioUrl(port);
+            string displayUrl = "http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture) + "/";
+            string url = BuildStudioUrl(port, sessionToken);
             string exe = FindAppModeBrowser();
 
             if (!string.IsNullOrEmpty(exe))
@@ -39,7 +42,7 @@ namespace CardDiy.Game
                 if (TryStartAppModeBrowser(exe, url, out startErr))
                 {
                     modeDesc = "独立桌面窗";
-                    if (ctx != null) ctx.Log.Info("已拉起独立桌面工作台：" + url);
+                    if (ctx != null) ctx.Log.Info("已拉起独立桌面工作台：" + displayUrl);
                     return true;
                 }
                 if (ctx != null) ctx.Log.Warn("独立桌面窗拉起失败，改用默认浏览器打开：" + (startErr ?? "未知错误"));
@@ -49,7 +52,7 @@ namespace CardDiy.Game
             {
                 Application.OpenURL(url);
                 modeDesc = "默认浏览器";
-                if (ctx != null) ctx.Log.Info("已通过默认浏览器打开工作台：" + url);
+                if (ctx != null) ctx.Log.Info("已通过默认浏览器打开工作台：" + displayUrl);
                 return true;
             }
             catch (Exception ex)

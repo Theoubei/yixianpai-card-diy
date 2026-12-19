@@ -571,7 +571,7 @@
               <div style="font-size:11px;color:var(--muted)">自动转存无损 PNG 副本至 CardDiy/Images/，删除原图也不会丢图</div>
             </div>
             <div class="row nowrap">
-              <input id="fArtPath" type="text" placeholder="或手动输入文件名 / 完整 .png 路径（自动规整全角符号）" style="flex:1" />
+              <input id="fArtPath" type="text" placeholder="或输入 Images/ 内的 .png 文件名（其他位置图片请点上方导入）" style="flex:1" />
               <button class="sm primary" onclick="applyManualPath()">校验并应用</button>
             </div>
           </div>
@@ -673,6 +673,25 @@
 </div>
 
 <script>
+// ========== 会话令牌与同源安全请求封装 ==========
+const SESSION_TOKEN = (function() {
+  try { return new URLSearchParams(window.location.search).get("token") || ""; }
+  catch (e) { return ""; }
+})();
+
+function withTokenUrl(url) {
+  if (!SESSION_TOKEN) return url;
+  return url + (url.indexOf("?") >= 0 ? "&" : "?") + "token=" + encodeURIComponent(SESSION_TOKEN);
+}
+
+function apiFetch(url, options) {
+  const opts = options ? Object.assign({}, options) : {};
+  const headers = Object.assign({}, opts.headers || {});
+  if (SESSION_TOKEN) headers["X-CardDiy-Token"] = SESSION_TOKEN;
+  opts.headers = headers;
+  return fetch(url, opts);
+}
+
 // ========== 全局状态 ==========
 const state = {
   cards: [],
@@ -778,7 +797,7 @@ function onNameInput() {
 
 async function checkHealth() {
   try {
-    const r = await fetch("/api/ping");
+    const r = await apiFetch("/api/ping");
     setConnected(r.ok);
   } catch {
     setConnected(false);
@@ -794,7 +813,7 @@ function setConnected(ok) {
 
 async function refreshState() {
   try {
-    const r = await fetch("/api/state");
+    const r = await apiFetch("/api/state");
     const data = await r.json();
     if (!data.ok) throw new Error(data.error || "加载状态失败");
     setConnected(true);
@@ -817,7 +836,7 @@ async function refreshState() {
 
 async function loadOfficialCards() {
   try {
-    const r = await fetch("/api/official-cards");
+    const r = await apiFetch("/api/official-cards");
     const data = await r.json();
     state.officialCards = Array.isArray(data.cards) ? data.cards : [];
     document.getElementById("officialCount").textContent = "共 " + state.officialCards.length + " 张";
@@ -895,7 +914,7 @@ function scheduleSave() {
 async function saveLibraryToGame(notify) {
   try {
     const pack = { schemaVersion: 4, cards: state.cards };
-    const r = await fetch("/api/library/save", {
+    const r = await apiFetch("/api/library/save", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(pack)
@@ -1120,7 +1139,7 @@ async function previewSelectedOfficialArt() {
   const skinId = parseInt(document.getElementById("officialSkinSelect").value, 10) || 0;
   const img = document.getElementById("officialArtThumb");
   try {
-    const r = await fetch(`/api/official-art?cardId=${c.id}&skinId=${skinId}&name=${encodeURIComponent(c.name)}&save=0`);
+    const r = await apiFetch(`/api/official-art?cardId=${c.id}&skinId=${skinId}&name=${encodeURIComponent(c.name)}&save=0`);
     if (!r.ok) return;
     const blob = await r.blob();
     if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
@@ -1194,7 +1213,7 @@ async function exportSelectedOfficialArt() {
   if (!c) return;
   const skinId = parseInt(document.getElementById("officialSkinSelect").value, 10) || 0;
   try {
-    const r = await fetch(`/api/official-art?cardId=${c.id}&skinId=${skinId}&name=${encodeURIComponent(c.name)}&save=1`);
+    const r = await apiFetch(`/api/official-art?cardId=${c.id}&skinId=${skinId}&name=${encodeURIComponent(c.name)}&save=1`);
     if (!r.ok) {
       const err = await r.json().catch(() => ({}));
       throw new Error(err.error || "导出原版立绘失败");
@@ -1439,7 +1458,7 @@ async function doRenderPreview() {
   if (!c || state.busyAnim) return;
   const seq = ++state.renderSeq;
   try {
-    const r = await fetch("/api/render", {
+    const r = await apiFetch("/api/render", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ card: c, trio: state.trioMode, save: false, scale: state.trioMode ? 1.25 : 1.45 })
@@ -1476,7 +1495,7 @@ async function exportStaticPng(trio) {
   if (!c) return;
   showToast(trio ? "正在导出 1/2/3 级三连高清 PNG..." : "正在导出单卡高清 PNG...");
   try {
-    const r = await fetch("/api/render", {
+    const r = await apiFetch("/api/render", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ card: c, trio: trio, save: true, scale: 2.0 })
@@ -1520,7 +1539,7 @@ async function handleLocalImageFile(file) {
     // 浏览器端无损解码任意格式（PNG/JPG/WebP/BMP）并规范输出 PNG（超大图限 1024px）
     const pngBlob = await convertImageFileToPngBlob(file, 1024);
     const pngName = file.name.replace(/\.[^.]+$/, "") + ".png";
-    const r = await fetch("/api/images/upload?name=" + encodeURIComponent(pngName), {
+    const r = await apiFetch("/api/images/upload?name=" + encodeURIComponent(pngName), {
       method: "POST",
       headers: { "Content-Type": "image/png" },
       body: pngBlob
@@ -1569,7 +1588,7 @@ async function applyManualPath() {
   const raw = document.getElementById("fArtPath").value || "";
   if (!raw.trim()) { clearCustomArt(); return; }
   try {
-    const r = await fetch("/api/images/resolve", {
+    const r = await apiFetch("/api/images/resolve", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ path: raw })
@@ -1621,7 +1640,7 @@ function renderImageGrid() {
       scheduleSave();
       requestRender(true);
     };
-    tile.innerHTML = `<img src="/api/images/file?name=${encodeURIComponent(name)}" loading="lazy" /><span title="${escapeHtml(name)}">${escapeHtml(name)}</span>`;
+    tile.innerHTML = `<img src="${withTokenUrl("/api/images/file?name=" + encodeURIComponent(name))}" loading="lazy" /><span title="${escapeHtml(name)}">${escapeHtml(name)}</span>`;
     grid.appendChild(tile);
   });
 }
@@ -1681,7 +1700,7 @@ function loadCropPreviewImage() {
   const img = new Image();
   img.onload = () => { state.cropImg = img; state.cropImgName = c.artImagePath; drawCropCanvas(); };
   img.onerror = () => { state.cropImg = null; state.cropImgName = ""; drawCropCanvas(); };
-  img.src = "/api/images/file?name=" + encodeURIComponent(c.artImagePath) + "&t=" + Date.now();
+  img.src = withTokenUrl("/api/images/file?name=" + encodeURIComponent(c.artImagePath) + "&t=" + Date.now());
 }
 
 function drawCropCanvas() {
@@ -1816,7 +1835,7 @@ function renderDirInfo() {
 
 async function openFolder(kind) {
   try {
-    const r = await fetch("/api/open-folder", {
+    const r = await apiFetch("/api/open-folder", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ kind })
@@ -1886,7 +1905,7 @@ async function exportJsonFile() {
   const json = JSON.stringify(c, null, 2);
   document.getElementById("jsonBox").value = json;
   try {
-    const r = await fetch("/api/export/json", {
+    const r = await apiFetch("/api/export/json", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fileName: (c.name || "diy_card") + "_" + c.id, json })
@@ -1901,7 +1920,7 @@ async function exportJsonFile() {
 
 async function importLatestJsonFile() {
   try {
-    const r = await fetch("/api/import/latest-json", { method: "POST" });
+    const r = await apiFetch("/api/import/latest-json", { method: "POST" });
     const d = await r.json();
     if (!d.ok) throw new Error(d.error || "未找到文件");
     document.getElementById("jsonBox").value = d.json;
@@ -1955,7 +1974,7 @@ async function exportAnimatedGif(trio) {
 
 async function captureAndEncodeGif(card, trio, cfg, transparent, onProgress) {
   onProgress(5, `启动采帧（${cfg.totalFrames} 帧）...`);
-  const startRes = await fetch("/api/anim/start", {
+  const startRes = await apiFetch("/api/anim/start", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ card, trio, frames: cfg.totalFrames, fps: cfg.fps, scale: cfg.captureScale })
@@ -1966,7 +1985,7 @@ async function captureAndEncodeGif(card, trio, cfg, transparent, onProgress) {
   // 1. 轮询等待游戏逐帧采集完毕
   while (true) {
     await sleep(90);
-    const sr = await fetch("/api/anim/status");
+    const sr = await apiFetch("/api/anim/status");
     const st = await sr.json();
     if (st.state === "error") throw new Error(st.error || "采集失败");
     const pct = Math.min(55, Math.round((st.captured / Math.max(1, st.total)) * 55));
@@ -1984,7 +2003,7 @@ async function captureAndEncodeGif(card, trio, cfg, transparent, onProgress) {
     while (true) {
       const idx = cursor++;
       if (idx >= total) return;
-      const fr = await fetch("/api/anim/frame?idx=" + idx);
+      const fr = await apiFetch("/api/anim/frame?idx=" + idx);
       if (!fr.ok) continue;
       const blob = await fr.blob();
       bitmaps[idx] = await createImageBitmap(blob);
@@ -2031,7 +2050,7 @@ async function captureAndEncodeGif(card, trio, cfg, transparent, onProgress) {
 
 async function saveGifBlobToDisk(card, trio, gifBlob) {
   const fname = buildGifFileName(card, trio);
-  const up = await fetch("/api/export/save-gif?name=" + encodeURIComponent(fname), {
+  const up = await apiFetch("/api/export/save-gif?name=" + encodeURIComponent(fname), {
     method: "POST",
     headers: { "Content-Type": "image/gif" },
     body: gifBlob
@@ -2147,7 +2166,7 @@ async function runBatchExport() {
         } else {
           fill.style.width = Math.round(((i + 0.3) / targets.length) * 100) + "%";
           txt.textContent = prefix + "渲染高清 PNG...";
-          const r = await fetch("/api/render", {
+          const r = await apiFetch("/api/render", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ card, trio: isTrio, save: true, scale: 2.0 })

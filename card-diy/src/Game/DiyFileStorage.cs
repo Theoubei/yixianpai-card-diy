@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using CardDiy.Core;
 using UnityEngine;
 
 namespace CardDiy.Game
@@ -76,12 +77,28 @@ namespace CardDiy.Game
             return sb.ToString().Trim();
         }
 
+        /// <summary>
+        /// 仅允许解析 Images/ 目录内的 .png 托管图片，严格拒绝绝对路径、.. 与目录穿越。
+        /// </summary>
+        public static bool TryResolveManagedImagePath(
+            string folderName,
+            string rawFileName,
+            out string fullPath,
+            out string normalizedName,
+            out string error)
+        {
+            string imagesDir = ResolveImagesDirectory(folderName);
+            return ManagedPathGuard.TryResolveManagedPngPath(imagesDir, rawFileName, out fullPath, out normalizedName, out error);
+        }
+
         public static string ResolveImagePath(string folderName, string pathOrFileName)
         {
-            string normalized = NormalizeUserPath(pathOrFileName);
-            if (normalized.Length == 0) return "";
-            if (Path.IsPathRooted(normalized)) return normalized;
-            return Path.Combine(ResolveImagesDirectory(folderName), normalized);
+            string fullPath;
+            string norm;
+            string err;
+            if (TryResolveManagedImagePath(folderName, pathOrFileName, out fullPath, out norm, out err))
+                return fullPath;
+            return "";
         }
 
         public static List<string> ListImageFileNames(string folderName)

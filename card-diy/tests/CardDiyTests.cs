@@ -322,6 +322,55 @@ public class CardDiyTests
         }
     }
 
+    [Fact]
+    public void ManagedPathGuard_AllowsOnlyPngInsideImagesDirectory()
+    {
+        string imagesDir = Path.Combine(Path.GetTempPath(), "CardDiyTest_Images");
+        string fullPath, norm, err;
+
+        Assert.True(ManagedPathGuard.TryResolveManagedPngPath(imagesDir, "sword_art.png", out fullPath, out norm, out err));
+        Assert.Equal("sword_art.png", norm);
+        Assert.StartsWith(Path.GetFullPath(imagesDir), fullPath, StringComparison.OrdinalIgnoreCase);
+
+        // 拒绝绝对路径、上级跳转、子目录与非 .png 扩展名
+        Assert.False(ManagedPathGuard.TryResolveManagedPngPath(imagesDir, @"C:\Windows\win.ini", out fullPath, out norm, out err));
+        Assert.False(ManagedPathGuard.TryResolveManagedPngPath(imagesDir, "C:/Users/secret.png", out fullPath, out norm, out err));
+        Assert.False(ManagedPathGuard.TryResolveManagedPngPath(imagesDir, @"\\server\share\a.png", out fullPath, out norm, out err));
+        Assert.False(ManagedPathGuard.TryResolveManagedPngPath(imagesDir, "../secret.png", out fullPath, out norm, out err));
+        Assert.False(ManagedPathGuard.TryResolveManagedPngPath(imagesDir, @"..\secret.png", out fullPath, out norm, out err));
+        Assert.False(ManagedPathGuard.TryResolveManagedPngPath(imagesDir, "sub/a.png", out fullPath, out norm, out err));
+        Assert.False(ManagedPathGuard.TryResolveManagedPngPath(imagesDir, "notes.txt", out fullPath, out norm, out err));
+        Assert.False(ManagedPathGuard.TryResolveManagedPngPath(imagesDir, ".png", out fullPath, out norm, out err));
+        Assert.False(ManagedPathGuard.TryResolveManagedPngPath(imagesDir, "C：＼a.png", out fullPath, out norm, out err));
+    }
+
+    [Fact]
+    public void ManagedPathGuard_ValidatesHostOriginTokenAndGifHeader()
+    {
+        Assert.True(ManagedPathGuard.IsValidLoopbackHost("127.0.0.1:28491", 28491));
+        Assert.False(ManagedPathGuard.IsValidLoopbackHost("evil.com:28491", 28491));
+        Assert.False(ManagedPathGuard.IsValidLoopbackHost("localhost:28491", 28491));
+        Assert.False(ManagedPathGuard.IsValidLoopbackHost("127.0.0.1:28492", 28491));
+        Assert.False(ManagedPathGuard.IsValidLoopbackHost("", 28491));
+
+        Assert.True(ManagedPathGuard.IsAllowedSameOrigin("", 28491));
+        Assert.True(ManagedPathGuard.IsAllowedSameOrigin("http://127.0.0.1:28491", 28491));
+        Assert.False(ManagedPathGuard.IsAllowedSameOrigin("https://evil.example", 28491));
+        Assert.False(ManagedPathGuard.IsAllowedSameOrigin("http://127.0.0.1:28492", 28491));
+        Assert.False(ManagedPathGuard.IsAllowedSameOrigin("null", 28491));
+
+        string tok1 = ManagedPathGuard.GenerateSessionTokenHex();
+        string tok2 = ManagedPathGuard.GenerateSessionTokenHex();
+        Assert.True(tok1.Length >= 32);
+        Assert.NotEqual(tok1, tok2);
+        Assert.True(ManagedPathGuard.FixedTimeEquals(tok1, tok1));
+        Assert.False(ManagedPathGuard.FixedTimeEquals(tok1, tok2));
+        Assert.False(ManagedPathGuard.FixedTimeEquals(tok1, ""));
+
+        Assert.True(ManagedPathGuard.IsValidGifHeader(new byte[] { (byte)'G', (byte)'I', (byte)'F', (byte)'8', (byte)'9', (byte)'a', 0 }));
+        Assert.False(ManagedPathGuard.IsValidGifHeader(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }));
+    }
+
     static void SetPx(byte[] buf, int w, int x, int y, byte r, byte g, byte b, byte a)
     {
         int i = (y * w + x) * 4;
