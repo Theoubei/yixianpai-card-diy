@@ -1,0 +1,2432 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>弈仙牌 · 卡牌 DIY 工作台 v0.4</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --surface: #121821;
+    --surface-2: #17202b;
+    --surface-3: #1e2a38;
+    --border: rgba(196, 166, 102, 0.28);
+    --border-strong: rgba(226, 192, 112, 0.55);
+    --gold: #e4c373;
+    --gold-dim: #b79954;
+    --text: #f2ede0;
+    --muted: #98a4b3;
+    --ok: #6fd3a0;
+    --warn: #f0b75d;
+    --danger: #d95b5b;
+    --btn-primary: linear-gradient(180deg, #b88839 0%, #8b6220 100%);
+    --btn-secondary: #1d2935;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+    font-size: 13px; user-select: none;
+  }
+  button, input, select, textarea {
+    font-family: inherit; font-size: 13px; color: var(--text);
+  }
+  input, select, textarea {
+    background: #090d12; border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px 8px; outline: none; user-select: text;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--gold); }
+  button {
+    cursor: pointer; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--btn-secondary); padding: 6px 11px; transition: all 0.12s ease;
+    white-space: nowrap;
+  }
+  button:hover:not(:disabled) { border-color: var(--gold); filter: brightness(1.12); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary {
+    background: var(--btn-primary); border-color: #d8b263; color: #fff8e7; font-weight: 600;
+  }
+  button.danger {
+    background: #6b2222; border-color: #9e3a3a; color: #ffdede;
+  }
+  button.active {
+    background: #233633; border-color: var(--gold); color: var(--gold); font-weight: 600;
+  }
+  button.sm { padding: 4px 8px; font-size: 12px; }
+
+  .app { display: flex; flex-direction: column; height: 100vh; }
+
+  /* 顶部栏 */
+  .topbar {
+    height: 48px; flex-shrink: 0; display: flex; align-items: center; gap: 10px;
+    padding: 0 14px; background: linear-gradient(180deg, #161d27 0%, #10161e 100%);
+    border-bottom: 1px solid var(--border-strong);
+  }
+  .brand { font-size: 16px; font-weight: 700; color: var(--gold); letter-spacing: 0.5px; }
+  .conn-badge {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
+    border-radius: 999px; background: #101a22; border: 1px solid var(--border); font-size: 12px;
+  }
+  .conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  .conn-dot.off { background: var(--danger); box-shadow: 0 0 6px var(--danger); }
+  .spacer { flex: 1; }
+
+  /* 三栏主布局 */
+  .main {
+    flex: 1; min-height: 0; display: grid;
+    grid-template-columns: minmax(250px, 285px) minmax(340px, 1fr) minmax(390px, 445px);
+    gap: 10px; padding: 10px;
+  }
+  @media (max-width: 1020px) {
+    .main { grid-template-columns: 230px 1fr 350px; gap: 8px; padding: 8px; }
+  }
+  .col {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  }
+  .col-hdr {
+    padding: 9px 12px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: rgba(255,255,255,0.02); flex-shrink: 0;
+  }
+  .col-title { color: var(--gold); font-weight: 700; font-size: 14px; }
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; }
+  .scroll::-webkit-scrollbar { width: 7px; }
+  .scroll::-webkit-scrollbar-thumb { background: rgba(196,166,102,0.28); border-radius: 4px; }
+
+  /* 左栏：卡库 + 原版卡模糊检索 */
+  .left-split { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .lib-box { flex: 1; min-height: 150px; display: flex; flex-direction: column; border-bottom: 1px solid var(--border-strong); }
+  .official-box { flex: 1.25; min-height: 230px; display: flex; flex-direction: column; }
+  .card-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 7px 9px; margin-bottom: 5px; border-radius: 6px; cursor: pointer;
+    background: var(--surface-2); border: 1px solid transparent; transition: all 0.12s;
+  }
+  .card-item:hover { border-color: var(--border-strong); }
+  .card-item.sel { background: #1e2f2d; border-color: var(--gold); }
+  .card-item-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pill {
+    font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #0e141c;
+    border: 1px solid var(--border); color: var(--muted); flex-shrink: 0;
+  }
+  .pill.gold { color: var(--gold); border-color: var(--border-strong); }
+  .pill.yi { color: #e2a4ff; border-color: rgba(206, 130, 255, 0.5); }
+  .pill.xian { color: #ffbe88; border-color: rgba(255, 166, 98, 0.55); }
+  .pill.yihua { color: #d6ecff; border-color: rgba(176, 214, 245, 0.55); }
+  .batch-bar {
+    padding: 6px 10px; border-bottom: 1px solid var(--border); background: #0f151d;
+    display: flex; flex-direction: column; gap: 5px; flex-shrink: 0;
+  }
+  .card-chk { width: 14px; height: 14px; accent-color: var(--gold); cursor: pointer; flex-shrink: 0; }
+  .cost-tier-row {
+    display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; align-items: end;
+  }
+  .tier-mini-tabs { display: flex; gap: 4px; }
+  .tier-mini-tabs button { padding: 2px 8px; font-size: 11px; }
+
+  .search-wrap { padding: 8px 10px 6px; display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+  .official-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 6px; }
+  .official-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 5px 8px; margin-bottom: 4px; border-radius: 5px; cursor: pointer;
+    background: #0e141b; border: 1px solid transparent; font-size: 12px;
+  }
+  .official-row:hover { border-color: var(--border-strong); background: #16202c; }
+  .official-row.sel { border-color: var(--gold); background: #1c2c2a; }
+  .official-detail {
+    border-top: 1px solid var(--border); padding: 8px 10px; background: #0f151d;
+    display: flex; flex-direction: column; gap: 6px; flex-shrink: 0;
+  }
+  .official-art-row { display: flex; gap: 8px; align-items: center; }
+  .official-art-thumb {
+    width: 60px; height: 60px; border-radius: 6px; border: 1px solid var(--border);
+    background: #070a0e; object-fit: contain; flex-shrink: 0;
+  }
+
+  /* 中栏：真机预览舞台 */
+  .stage-wrap {
+    flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; padding: 12px; overflow: hidden;
+  }
+  .stage-bg-checker {
+    background-image: linear-gradient(45deg, #131922 25%, transparent 25%),
+      linear-gradient(-45deg, #131922 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #131922 75%),
+      linear-gradient(-45deg, transparent 75%, #131922 75%);
+    background-size: 20px 20px; background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    background-color: #0d1218;
+  }
+  .stage-bg-dark { background: radial-gradient(circle at center, #18212d 0%, #0b0f14 75%); }
+  .stage-wrap.dragover { outline: 2px dashed var(--gold); outline-offset: -8px; }
+
+  .preview-frame {
+    position: relative; max-width: 100%; max-height: 100%;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .preview-img {
+    max-width: 100%; max-height: calc(100vh - 295px); object-fit: contain;
+    filter: drop-shadow(0 12px 26px rgba(0,0,0,0.65));
+    cursor: grab; -webkit-user-drag: none;
+  }
+  .preview-img:active { cursor: grabbing; }
+  .preview-badge {
+    position: absolute; top: 8px; left: 8px; padding: 3px 9px; border-radius: 999px;
+    background: rgba(11,15,20,0.82); border: 1px solid var(--border-strong);
+    color: var(--gold); font-size: 11px; pointer-events: none;
+  }
+  .preview-hud {
+    position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    padding: 3px 10px; border-radius: 999px; background: rgba(11,15,20,0.85);
+    border: 1px solid var(--border); color: var(--text); font-size: 11px;
+    white-space: nowrap; pointer-events: none;
+  }
+  .stage-footer {
+    border-top: 1px solid var(--border); padding: 10px 12px; background: rgba(0,0,0,0.2);
+    display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;
+  }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .row.nowrap { flex-wrap: nowrap; }
+  .star-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .export-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; }
+  .progress-wrap {
+    display: none; align-items: center; gap: 8px; font-size: 12px; color: var(--gold);
+  }
+  .progress-wrap.show { display: flex; }
+  .progress-bar {
+    flex: 1; height: 7px; background: #090d12; border-radius: 999px; overflow: hidden;
+    border: 1px solid var(--border);
+  }
+  .progress-fill { height: 100%; width: 0%; background: var(--btn-primary); transition: width 0.1s; }
+
+  /* 右栏：三标签页 */
+  .tabs {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px 10px;
+    border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .tab-pane { display: none; flex-direction: column; gap: 10px; }
+  .tab-pane.active { display: flex; }
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .field label {
+    font-size: 12px; color: var(--muted); display: flex; justify-content: space-between;
+  }
+  .field input, .field select, .field textarea { width: 100%; }
+  .chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .section-box {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 7px;
+    padding: 9px 10px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .section-hdr {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    font-weight: 600; color: var(--gold); font-size: 13px;
+  }
+  .dropzone {
+    border: 1.5px dashed var(--border-strong); border-radius: 7px; padding: 12px;
+    text-align: center; background: #0d131a; cursor: pointer; transition: all 0.15s;
+  }
+  .dropzone:hover, .dropzone.dragover { background: #16222d; border-color: var(--gold); }
+
+  /* 60 FPS 立绘裁剪框 */
+  .crop-box-wrap { display: flex; gap: 10px; align-items: center; }
+  .crop-canvas {
+    width: 132px; height: 158px; border-radius: 6px; border: 1px solid var(--gold-dim);
+    background: #090d12; cursor: grab; flex-shrink: 0;
+  }
+  .crop-canvas:active { cursor: grabbing; }
+  .crop-controls { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .slider-row { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+  .slider-row span { width: 42px; color: var(--muted); flex-shrink: 0; }
+  .slider-row input[type="range"] { flex: 1; padding: 0; border: none; background: transparent; accent-color: var(--gold); }
+  .slider-row input[type="number"] { width: 62px; padding: 3px 5px; font-size: 12px; }
+
+  /* 托管图库缩略图 */
+  .img-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    max-height: 150px; overflow-y: auto;
+  }
+  .img-tile {
+    display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px;
+    border-radius: 5px; border: 1px solid var(--border); background: #0c1117; cursor: pointer;
+  }
+  .img-tile:hover { border-color: var(--gold); }
+  .img-tile.sel { border-color: var(--gold); background: #1d2e2c; }
+  .img-tile img { width: 100%; height: 48px; object-fit: contain; }
+  .img-tile span {
+    font-size: 11px; color: var(--muted); max-width: 100%;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  .folder-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .path-box {
+    font-size: 11px; color: var(--muted); background: #0a0e14; border: 1px solid var(--border);
+    border-radius: 5px; padding: 7px 8px; line-height: 1.55; word-break: break-all; user-select: text;
+  }
+
+  /* 底部 Toast */
+  .toast {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    background: #14202b; border: 1px solid var(--gold); color: var(--text);
+    padding: 8px 14px; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+    display: none; align-items: center; gap: 10px; z-index: 999; max-width: 86vw;
+  }
+  .toast.show { display: flex; }
+  .toast.warn { border-color: var(--warn); color: #ffe3b0; }
+  .toast.err { border-color: var(--danger); color: #ffd4d4; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- 顶部栏 -->
+  <div class="topbar">
+    <div class="brand">弈仙牌 · 卡牌 DIY 工作台 v0.4</div>
+    <div class="conn-badge">
+      <span id="connDot" class="conn-dot"></span>
+      <span id="connText">正在连接游戏...</span>
+    </div>
+    <span id="renderModeBadge" class="pill gold" style="display:none">原生卡面</span>
+    <div class="spacer"></div>
+    <button class="primary" onclick="createNewCard()">+ 新建卡牌</button>
+    <button onclick="duplicateCard()">复制</button>
+    <button class="danger" onclick="deleteCard()">删除</button>
+    <button onclick="saveLibraryToGame(true)">保存卡库</button>
+    <button onclick="openFolder('exports')">打开导出目录</button>
+  </div>
+
+  <!-- 主三栏 -->
+  <div class="main">
+    <!-- 左栏：卡库 + 原版卡模糊检索 -->
+    <div class="col">
+      <div class="left-split">
+        <div class="lib-box">
+          <div class="col-hdr">
+            <span class="col-title">我的 DIY 卡库 (<span id="libCount">0</span>)</span>
+            <input id="libFilter" type="text" placeholder="筛选卡库..." style="width:105px;padding:3px 6px;font-size:12px" oninput="renderLibraryList()" />
+          </div>
+          <div class="batch-bar">
+            <div class="row" style="gap:4px;justify-content:space-between">
+              <div class="row" style="gap:4px">
+                <button class="sm" style="padding:2px 6px;font-size:11px" onclick="batchSelectAll(true)">全选</button>
+                <button class="sm" style="padding:2px 6px;font-size:11px" onclick="batchSelectAnimated()">选动效卡</button>
+                <button class="sm" style="padding:2px 6px;font-size:11px" onclick="batchSelectAll(false)">清选</button>
+              </div>
+              <span id="batchCountBadge" class="pill">已选 0 张</span>
+            </div>
+            <div class="row nowrap" style="gap:5px">
+              <select id="batchExportKind" style="flex:1;padding:3px 5px;font-size:11px">
+                <option value="gif-single">批量：单卡动效 GIF</option>
+                <option value="gif-trio">批量：三联动效 GIF</option>
+                <option value="png-single">批量：单卡高清 PNG</option>
+                <option value="png-trio">批量：三连高清 PNG</option>
+              </select>
+              <button id="btnBatchExport" class="sm primary" style="padding:3px 8px;font-size:11px" onclick="runBatchExport()">批量导出</button>
+              <button id="btnBatchStop" class="sm danger" style="display:none;padding:3px 8px;font-size:11px" onclick="cancelBatchExport()">停止</button>
+            </div>
+          </div>
+          <div id="libList" class="scroll"></div>
+        </div>
+
+        <div class="official-box">
+          <div class="col-hdr">
+            <span class="col-title">原版卡牌检索</span>
+            <span id="officialCount" class="pill">加载中...</span>
+          </div>
+          <div class="search-wrap">
+            <input id="officialQuery" type="text" placeholder="输入前几个字 / 门派 / 卡牌 ID（实时筛选）" oninput="renderOfficialList()" />
+          </div>
+          <div id="officialList" class="official-list"></div>
+          <div id="officialDetail" class="official-detail" style="display:none">
+            <div class="official-art-row">
+              <img id="officialArtThumb" class="official-art-thumb" alt="原版立绘" />
+              <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
+                <div style="display:flex;align-items:center;gap:6px">
+                  <strong id="officialSelName" style="color:var(--gold)"></strong>
+                  <span id="officialSelMeta" class="pill"></span>
+                </div>
+                <div class="row nowrap" style="gap:5px">
+                  <span style="font-size:11px;color:var(--muted)">皮肤:</span>
+                  <select id="officialSkinSelect" style="flex:1;padding:2px 5px;font-size:12px" onchange="previewSelectedOfficialArt()"></select>
+                </div>
+              </div>
+            </div>
+            <div class="row" style="gap:5px">
+              <button class="sm" style="flex:1" onclick="applySelectedOfficialArt()">套用立绘</button>
+              <button class="sm primary" style="flex:1" onclick="importSelectedOfficialTemplate()">导入三档模板</button>
+              <button class="sm" style="flex:1" onclick="exportSelectedOfficialArt()">保存原版立绘</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 中栏：原生高保真预览 + 动效 + 导出 -->
+    <div class="col">
+      <div class="col-hdr">
+        <span class="col-title">真机原生卡面预览</span>
+        <div class="row" style="gap:6px">
+          <button id="btnModeSingle" class="sm active" onclick="setPreviewMode(false)">单卡大预览</button>
+          <button id="btnModeTrio" class="sm" onclick="setPreviewMode(true)">1/2/3级三连</button>
+          <button id="btnBgToggle" class="sm" onclick="toggleStageBg()">棋盘底</button>
+          <button id="btnAnimPreview" class="sm primary" onclick="previewAnimation()">预览流光动效</button>
+          <button class="sm" onclick="requestRender(true)">刷新</button>
+        </div>
+      </div>
+
+      <div id="stageWrap" class="stage-wrap stage-bg-checker">
+        <div class="preview-frame">
+          <img id="previewImg" class="preview-img" alt="等待游戏渲染..." />
+          <div id="previewBadge" class="preview-badge" style="display:none"></div>
+          <div id="previewHud" class="preview-hud">单卡模式可左键拖动立绘偏移、滚轮缩放，或直接把图片拖入窗口</div>
+        </div>
+      </div>
+
+      <div class="stage-footer">
+        <div class="star-bar">
+          <button id="starBtn1" onclick="setStarLevel(1)">1 级</button>
+          <button id="starBtn2" onclick="setStarLevel(2)">2 级</button>
+          <button id="starBtn3" onclick="setStarLevel(3)">3 级</button>
+        </div>
+
+        <div id="animProgressWrap" class="progress-wrap">
+          <span id="animProgressText">正在采集流光帧...</span>
+          <div class="progress-bar"><div id="animProgressFill" class="progress-fill"></div></div>
+        </div>
+
+        <div class="export-grid">
+          <button class="primary" onclick="exportStaticPng(false)">导出当前单卡 PNG</button>
+          <button onclick="exportStaticPng(true)">导出 1-3 级三连 PNG</button>
+          <button class="primary" onclick="exportAnimatedGif(false)">导出单卡动效 GIF</button>
+          <button onclick="exportAnimatedGif(true)">导出三连动效 GIF</button>
+        </div>
+        <div class="row" style="justify-content:space-between;font-size:12px;color:var(--muted);gap:6px">
+          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+            GIF 背景：
+            <select id="gifBgMode" style="padding:2px 6px;font-size:12px" onchange="invalidateAnimCache()">
+              <option value="dark">深色墨玉底（推荐）</option>
+              <option value="transparent">透明底（1-bit）</option>
+            </select>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+            动效档位：
+            <select id="gifPreset" style="padding:2px 6px;font-size:12px" onchange="invalidateAnimCache()">
+              <option value="fast">流畅（18帧 · 12fps · 快）</option>
+              <option value="hd">高清（30帧 · 15fps · 细腻）</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右栏：三标签属性编辑 -->
+    <div class="col">
+      <div class="tabs">
+        <button id="tabBtn0" class="active" onclick="switchTab(0)">基础与文案</button>
+        <button id="tabBtn1" onclick="switchTab(1)">立绘与裁剪</button>
+        <button id="tabBtn2" onclick="switchTab(2)">导入导出与目录</button>
+      </div>
+
+      <div class="scroll">
+        <!-- Tab 0: 基础与文案 -->
+        <div id="tabPane0" class="tab-pane active">
+          <div class="form-grid">
+            <div class="field">
+              <label><span>卡名（卡面仅显示前 6 字）</span><span id="nameLenBadge" style="color:var(--gold)">0/6</span></label>
+              <input id="fName" type="text" maxlength="32" placeholder="输入卡名（支持拼音输入法与长备注名）" />
+            </div>
+            <div class="field">
+              <label>作者署名</label>
+              <input id="fAuthor" type="text" maxlength="20" oninput="onBasicInput()" />
+            </div>
+            <div class="field">
+              <label>境界</label>
+              <select id="fRealm" onchange="onBasicInput()">
+                <option value="LianQi">炼气</option>
+                <option value="ZhuJi">筑基</option>
+                <option value="JinDan">金丹</option>
+                <option value="YuanYing">元婴</option>
+                <option value="HuaShen">化神</option>
+                <option value="FanXu">返虚</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>门派</label>
+              <select id="fSect" onchange="onSectChange()">
+                <option value="None">无门派</option>
+                <option value="YunLingJianZong">云灵剑宗</option>
+                <option value="QiXingGe">七星阁</option>
+                <option value="WuXingDaoMeng">五行道盟</option>
+                <option value="DuanXuanZong">锻玄宗</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>副职</label>
+              <select id="fCareer" onchange="onCareerChange()">
+                <option value="None">无副职</option>
+                <option value="LianDanShi">炼丹师</option>
+                <option value="FuZhouShi">符咒师</option>
+                <option value="QinShi">琴师</option>
+                <option value="HuaShi">画师</option>
+                <option value="ZhenFaShi">阵法师</option>
+                <option value="LingZhiShi">灵植师</option>
+                <option value="MingLiShi">命理师</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>牌型</label>
+              <select id="fCardType" onchange="onBasicInput()">
+                <option value="Normal">普通</option>
+                <option value="Consume">消耗</option>
+                <option value="Refine">炼化</option>
+                <option value="Sustain">持续</option>
+                <option value="Change">变化</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>子类别</label>
+              <select id="fSubcategory" onchange="onBasicInput()">
+                <option value="None">常规</option>
+                <option value="JiYuan">机缘</option>
+                <option value="Artifact">法宝</option>
+                <option value="Pet">灵宠</option>
+                <option value="MiShu">秘术</option>
+                <option value="Growth">成长</option>
+                <option value="Dream">梦境</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>皮肤品质（按星级自动配遮罩）</label>
+              <select id="fSkinQuality" onchange="onBasicInput()">
+                <option value="Normal">普通（无特效）</option>
+                <option value="NengPin">能品（原色边框流光）</option>
+                <option value="YiPin">逸品（原色边框+全卡流光）</option>
+                <option value="XianPin">仙品（原色边框+强效流光）</option>
+                <option value="YiHua">异画（水墨银边+全卡流光）</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row" style="justify-content:space-between;padding:4px 2px">
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+              <input id="fActionAgain" type="checkbox" style="width:auto" onchange="onBasicInput()" /> 自动附加「再次行动」
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+              <input id="fAutoColor" type="checkbox" style="width:auto" onchange="onBasicInput()" /> 自动按官方色染攻/防/灵/剑数值
+            </label>
+          </div>
+
+          <div class="section-box">
+            <div class="section-hdr">
+              <span id="descHdrText">分星级消耗与文案（当前：1 级）</span>
+              <div class="tier-mini-tabs">
+                <button id="tierTab1" class="sm active" onclick="setStarLevel(1)">1级</button>
+                <button id="tierTab2" class="sm" onclick="setStarLevel(2)">2级</button>
+                <button id="tierTab3" class="sm" onclick="setStarLevel(3)">3级</button>
+              </div>
+            </div>
+            <div class="cost-tier-row">
+              <div class="field">
+                <label><span id="lblAnimaStar">1级灵气消耗</span></label>
+                <input id="fAnima" type="number" min="0" max="99" placeholder="0" oninput="onStarCostInput()" />
+              </div>
+              <div class="field">
+                <label><span id="lblHpStar">1级生命消耗</span></label>
+                <input id="fHpCost" type="number" min="0" max="99" placeholder="0" oninput="onStarCostInput()" />
+              </div>
+              <button class="sm" style="height:31px" onclick="syncCostsToAllStars()" title="将当前星级的灵气与生命消耗复制到 1/2/3 级">消耗同步3级</button>
+            </div>
+            <div class="row" style="justify-content:space-between;font-size:11px;color:var(--muted)">
+              <span id="costSummaryBadge">三档灵气 0/0/0 · 耗血 0/0/0</span>
+              <button class="sm" style="padding:2px 7px;font-size:11px" onclick="syncDescToAllStars()">文案同步到 1/2/3 级</button>
+            </div>
+            <textarea id="fDesc" rows="5" placeholder="例如：{攻:5}攻&#10;耗尽灵气，每耗1点多5攻" oninput="onDescInput()"></textarea>
+            <div style="font-size:11px;color:var(--muted);line-height:1.45">
+              官方词条：<code>[消耗]</code> <code>[持续]</code> <code>[击伤]</code> <code>[再次行动]</code> <code>[成长]</code>；任意加粗：<code>[文字]</code>；显式数值：<code>{攻:5}</code> <code>{防:6}</code> <code>{灵:1}</code> <code>{剑:2}</code>
+            </div>
+            <div class="chips" style="grid-template-columns:repeat(5,1fr)">
+              <button class="sm" onclick="insertSnippet('[消耗]')">[消耗]</button>
+              <button class="sm" onclick="insertSnippet('[持续]')">[持续]</button>
+              <button class="sm" onclick="insertSnippet('[击伤]')">[击伤]</button>
+              <button class="sm" onclick="insertSnippet('[再次行动]')">[再次行动]</button>
+              <button class="sm" onclick="insertSnippet('[成长]')">[成长]</button>
+              <button class="sm" style="font-weight:700;color:var(--gold)" onclick="wrapOrInsertBold()" title="选中文字点此一键包上 [文字] 加粗">[加粗]</button>
+              <button class="sm" onclick="insertSnippet('{攻:5}攻')">{攻:5}攻</button>
+              <button class="sm" onclick="insertSnippet('{防:5}防')">{防:5}防</button>
+              <button class="sm" onclick="insertSnippet('{灵:1}灵气')">{灵:1}灵气</button>
+              <button class="sm" onclick="insertSnippet('{剑:2}剑意')">{剑:2}剑意</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 1: 立绘与裁剪 -->
+        <div id="tabPane1" class="tab-pane">
+          <div class="section-box">
+            <div class="section-hdr">
+              <span>本地图片导入（支持 PNG / JPG / WebP / BMP）</span>
+              <button class="sm danger" onclick="clearCustomArt()">清除自定义图</button>
+            </div>
+            <input id="filePicker" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" style="display:none" onchange="onFilePicked(event)" />
+            <div id="dropzone" class="dropzone" onclick="document.getElementById('filePicker').click()">
+              <div style="color:var(--gold);font-weight:600;margin-bottom:4px">点击打开系统文件管理器选图，或直接拖拽图片到这里</div>
+              <div style="font-size:11px;color:var(--muted)">自动转存无损 PNG 副本至 CardDiy/Images/，删除原图也不会丢图</div>
+            </div>
+            <div class="row nowrap">
+              <input id="fArtPath" type="text" placeholder="或手动输入文件名 / 完整 .png 路径（自动规整全角符号）" style="flex:1" />
+              <button class="sm primary" onclick="applyManualPath()">校验并应用</button>
+            </div>
+          </div>
+
+          <div class="section-box">
+            <div class="section-hdr">
+              <span>自由缩放与平移裁剪（60 FPS 实时预览）</span>
+              <button class="sm" onclick="resetCrop()">重置适配</button>
+            </div>
+            <div class="crop-box-wrap">
+              <canvas id="cropCanvas" class="crop-canvas" width="264" height="316" title="按住左键拖拽平移，滚轮缩放"></canvas>
+              <div class="crop-controls">
+                <div class="slider-row">
+                  <span>缩放</span>
+                  <input id="rScale" type="range" min="0.25" max="4" step="0.05" oninput="onCropControlChange('range')" />
+                  <input id="nScale" type="number" min="0.25" max="4" step="0.05" onchange="onCropControlChange('num')" />
+                </div>
+                <div class="slider-row">
+                  <span>水平 X</span>
+                  <input id="rOffX" type="range" min="-260" max="260" step="1" oninput="onCropControlChange('range')" />
+                  <input id="nOffX" type="number" min="-400" max="400" step="1" onchange="onCropControlChange('num')" />
+                </div>
+                <div class="slider-row">
+                  <span>垂直 Y</span>
+                  <input id="rOffY" type="range" min="-260" max="260" step="1" oninput="onCropControlChange('range')" />
+                  <input id="nOffY" type="number" min="-400" max="400" step="1" onchange="onCropControlChange('num')" />
+                </div>
+                <div style="font-size:11px;color:var(--muted);line-height:1.4">
+                  在左侧裁剪框或中间大预览上均可直接拖拽平移、滚轮缩放。
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-box">
+            <div class="section-hdr">
+              <span>托管图库 (CardDiy/Images/)</span>
+              <div class="row" style="gap:5px">
+                <button class="sm" onclick="refreshState()">刷新</button>
+                <button class="sm" onclick="openFolder('images')">打开目录</button>
+              </div>
+            </div>
+            <div id="imgGrid" class="img-grid"></div>
+          </div>
+
+          <div class="section-box">
+            <div class="section-hdr"><span>原版立绘 ID（无自定义图时显示）</span></div>
+            <div class="form-grid">
+              <div class="field">
+                <label>原版卡牌 ID</label>
+                <input id="fArtCardId" type="number" min="0" oninput="onBasicInput()" />
+              </div>
+              <div class="field">
+                <label>皮肤 ID</label>
+                <input id="fArtSkinId" type="number" min="0" oninput="onBasicInput()" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: 导入导出与目录 -->
+        <div id="tabPane2" class="tab-pane">
+          <div class="section-box">
+            <div class="section-hdr"><span>本机目录快捷打开</span></div>
+            <div class="folder-grid">
+              <button class="primary" onclick="openFolder('exports')">打开成品目录 (Exports/)</button>
+              <button onclick="openFolder('art')">打开原版立绘 (Exports/Art/)</button>
+              <button onclick="openFolder('images')">打开托管图库 (Images/)</button>
+              <button onclick="openFolder('root')">打开数据根目录 (CardDiy/)</button>
+            </div>
+            <div id="dirInfoBox" class="path-box">正在获取路径...</div>
+          </div>
+
+          <div class="section-box">
+            <div class="section-hdr">
+              <span>JSON 分享导入导出（兼容 v0.1 ~ v0.4）</span>
+              <button class="sm" onclick="copyJsonBox()">复制 JSON</button>
+            </div>
+            <textarea id="jsonBox" rows="9" placeholder="点击下方按钮生成单卡或全卡包 JSON，或粘贴他人分享的 JSON 后点「导入文本框」"></textarea>
+            <div class="export-grid">
+              <button onclick="generateSingleJson()">生成当前单卡 JSON</button>
+              <button onclick="generatePackJson()">生成全卡包 JSON</button>
+              <button class="primary" onclick="importJsonFromBox()">导入文本框 JSON</button>
+              <button onclick="saveLibraryToGame(true)">立即同步保存卡库</button>
+              <button onclick="exportJsonFile()">导出单卡 JSON 文件</button>
+              <button onclick="importLatestJsonFile()">导入最新 JSON 文件</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 底部 Toast 通知条 -->
+<div id="toast" class="toast">
+  <span id="toastText"></span>
+  <button id="toastAction" class="sm primary" style="display:none"></button>
+</div>
+
+<script>
+// ========== 全局状态 ==========
+const state = {
+  cards: [],
+  selectedIndex: 0,
+  defaultAuthor: "道友",
+  directories: { root: "", images: "", exports: "", art: "" },
+  images: [],
+  officialCards: [],
+  selectedOfficial: null,
+  trioMode: false,
+  checkerBg: true,
+  animUrl: null,
+  lastAnimKey: "",
+  lastAnimBlob: null,
+  cropImg: null,
+  cropImgName: "",
+  renderTimer: null,
+  saveTimer: null,
+  renderSeq: 0,
+  busyAnim: false,
+  batchSelected: new Set(),
+  batchCancel: false,
+  isComposingName: false
+};
+
+const REALM_NAMES = { LianQi: "炼气", ZhuJi: "筑基", JinDan: "金丹", YuanYing: "元婴", HuaShen: "化神", FanXu: "返虚" };
+const QUALITY_NAMES = { Normal: "", NengPin: "能品", YiPin: "逸品", XianPin: "仙品", YiHua: "异画" };
+const QUALITY_PILL_CLS = { NengPin: "gold", YiPin: "yi", XianPin: "xian", YiHua: "yihua" };
+
+function currentCard() {
+  if (state.selectedIndex < 0 || state.selectedIndex >= state.cards.length) return null;
+  return state.cards[state.selectedIndex];
+}
+
+// ========== Toast ==========
+let toastTimer = null;
+function showToast(msg, kind = "ok", actionLabel = "", actionFn = null) {
+  const el = document.getElementById("toast");
+  const txt = document.getElementById("toastText");
+  const btn = document.getElementById("toastAction");
+  el.className = "toast show" + (kind === "warn" ? " warn" : kind === "err" ? " err" : "");
+  txt.textContent = msg;
+  if (actionLabel && actionFn) {
+    btn.style.display = "inline-block";
+    btn.textContent = actionLabel;
+    btn.onclick = () => { actionFn(); el.classList.remove("show"); };
+  } else {
+    btn.style.display = "none";
+    btn.onclick = null;
+  }
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), actionFn ? 6500 : 3200);
+}
+
+// ========== 初始化与数据同步 ==========
+async function init() {
+  setupNameImeInput();
+  setupDragAndDrop();
+  setupCropCanvasInteractions();
+  setupPreviewInteractions();
+  await refreshState();
+  await loadOfficialCards();
+  requestRender(true);
+  setInterval(checkHealth, 5000);
+}
+
+function setupNameImeInput() {
+  const el = document.getElementById("fName");
+  el.addEventListener("compositionstart", () => { state.isComposingName = true; });
+  el.addEventListener("compositionend", () => {
+    state.isComposingName = false;
+    onNameInput();
+  });
+  el.addEventListener("input", () => {
+    if (!state.isComposingName) onNameInput();
+  });
+}
+
+function updateNameBadge(name) {
+  const badge = document.getElementById("nameLenBadge");
+  const s = name || "";
+  if (s.length <= 6) {
+    badge.textContent = s.length + "/6";
+    badge.style.color = "var(--gold)";
+  } else {
+    badge.textContent = "卡面显示「" + s.slice(0, 6) + "」";
+    badge.style.color = "var(--warn)";
+  }
+}
+
+function onNameInput() {
+  const c = currentCard();
+  if (!c) return;
+  const el = document.getElementById("fName");
+  c.name = String(el.value || "").slice(0, 32);
+  updateNameBadge(c.name);
+  clearAnimPreview();
+  invalidateAnimCache();
+  renderLibraryList();
+  scheduleSave();
+  requestRender(false);
+}
+
+async function checkHealth() {
+  try {
+    const r = await fetch("/api/ping");
+    setConnected(r.ok);
+  } catch {
+    setConnected(false);
+  }
+}
+
+function setConnected(ok) {
+  const dot = document.getElementById("connDot");
+  const txt = document.getElementById("connText");
+  dot.className = "conn-dot" + (ok ? "" : " off");
+  txt.textContent = ok ? "已连接游戏（实时原生渲染）" : "未检测到游戏（请确认游戏仍在运行）";
+}
+
+async function refreshState() {
+  try {
+    const r = await fetch("/api/state");
+    const data = await r.json();
+    if (!data.ok) throw new Error(data.error || "加载状态失败");
+    setConnected(true);
+    state.defaultAuthor = data.defaultAuthor || "道友";
+    state.directories = data.directories || state.directories;
+    state.images = data.images || [];
+    if (state.cards.length === 0 && data.pack && Array.isArray(data.pack.cards)) {
+      state.cards = data.pack.cards.map(normalizeCard);
+      state.selectedIndex = Math.max(0, Math.min(data.selectedIndex || 0, state.cards.length - 1));
+    }
+    renderDirInfo();
+    renderLibraryList();
+    renderImageGrid();
+    syncFormFromCard();
+  } catch (e) {
+    setConnected(false);
+    showToast("连接游戏失败：" + e.message, "err");
+  }
+}
+
+async function loadOfficialCards() {
+  try {
+    const r = await fetch("/api/official-cards");
+    const data = await r.json();
+    state.officialCards = Array.isArray(data.cards) ? data.cards : [];
+    document.getElementById("officialCount").textContent = "共 " + state.officialCards.length + " 张";
+    renderOfficialList();
+  } catch {
+    document.getElementById("officialCount").textContent = "待进入大厅";
+  }
+}
+
+function normalizeCard(c) {
+  const o = Object.assign({
+    schemaVersion: 4, id: "diy_" + Date.now(), name: "新仙牌",
+    realm: "LianQi", starLevel: 1, sect: "YunLingJianZong", career: "None",
+    cardType: "Normal", subcategory: "None",
+    animaCost: 0, animaCostLv2: -1, animaCostLv3: -1,
+    hpCost: 0, hpCostLv2: -1, hpCostLv3: -1,
+    actionAgain: false, autoColorNumbers: true, skinQuality: "Normal", skinFlashTheme: 1,
+    artCardId: 0, artSkinId: 0, artImagePath: "", artScale: 1, artOffsetX: 0, artOffsetY: 0,
+    descLv1: "6攻", descLv2: "9攻", descLv3: "12攻", author: state.defaultAuthor, notes: ""
+  }, c || {});
+  o.schemaVersion = 4;
+  o.name = String(o.name || "").slice(0, 32);
+  o.starLevel = Math.max(1, Math.min(3, parseInt(o.starLevel, 10) || 1));
+  o.animaCost = clampCost(o.animaCost, false);
+  o.animaCostLv2 = clampCost(o.animaCostLv2, true);
+  o.animaCostLv3 = clampCost(o.animaCostLv3, true);
+  o.hpCost = clampCost(o.hpCost, false);
+  o.hpCostLv2 = clampCost(o.hpCostLv2, true);
+  o.hpCostLv3 = clampCost(o.hpCostLv3, true);
+  if (!QUALITY_NAMES.hasOwnProperty(o.skinQuality)) o.skinQuality = "Normal";
+  o.artScale = Math.max(0.25, Math.min(4, parseFloat(o.artScale) || 1));
+  o.artOffsetX = Math.max(-400, Math.min(400, parseFloat(o.artOffsetX) || 0));
+  o.artOffsetY = Math.max(-400, Math.min(400, parseFloat(o.artOffsetY) || 0));
+  return o;
+}
+
+function clampCost(v, allowInherit) {
+  const n = parseInt(v, 10);
+  if (isNaN(n)) return allowInherit ? -1 : 0;
+  if (allowInherit && n < 0) return -1;
+  return Math.max(0, Math.min(99, n));
+}
+
+function getAnimaForStar(c, star) {
+  if (star === 2 && c.animaCostLv2 >= 0) return c.animaCostLv2;
+  if (star === 3 && c.animaCostLv3 >= 0) return c.animaCostLv3;
+  return c.animaCost || 0;
+}
+
+function setAnimaForStar(c, star, val) {
+  const v = clampCost(val, false);
+  if (star === 2) c.animaCostLv2 = v;
+  else if (star === 3) c.animaCostLv3 = v;
+  else c.animaCost = v;
+}
+
+function getHpForStar(c, star) {
+  if (star === 2 && c.hpCostLv2 >= 0) return c.hpCostLv2;
+  if (star === 3 && c.hpCostLv3 >= 0) return c.hpCostLv3;
+  return c.hpCost || 0;
+}
+
+function setHpForStar(c, star, val) {
+  const v = clampCost(val, false);
+  if (star === 2) c.hpCostLv2 = v;
+  else if (star === 3) c.hpCostLv3 = v;
+  else c.hpCost = v;
+}
+
+function scheduleSave() {
+  clearTimeout(state.saveTimer);
+  state.saveTimer = setTimeout(() => saveLibraryToGame(false), 450);
+}
+
+async function saveLibraryToGame(notify) {
+  try {
+    const pack = { schemaVersion: 4, cards: state.cards };
+    const r = await fetch("/api/library/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(pack)
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || "保存失败");
+    if (notify) showToast("卡库已同步保存（共 " + d.count + " 张）");
+  } catch (e) {
+    if (notify) showToast("保存失败：" + e.message, "err");
+  }
+}
+
+// ========== 卡库列表与批量勾选 ==========
+function isAnimatedCard(c) {
+  if (!c) return false;
+  if (c.skinQuality && c.skinQuality !== "Normal") return true;
+  if (!c.artImagePath && c.artCardId > 0 && c.artSkinId > 0) return true;
+  return false;
+}
+
+function updateBatchBadge() {
+  const aliveIds = new Set(state.cards.map(x => x.id));
+  for (const id of Array.from(state.batchSelected)) {
+    if (!aliveIds.has(id)) state.batchSelected.delete(id);
+  }
+  const n = state.batchSelected.size;
+  const badge = document.getElementById("batchCountBadge");
+  if (badge) badge.textContent = "已选 " + n + " 张";
+  const btn = document.getElementById("btnBatchExport");
+  if (btn) btn.textContent = n > 0 ? ("批量导出(" + n + ")") : "批量导出";
+}
+
+function toggleBatchSelect(cardId, checked) {
+  if (checked) state.batchSelected.add(cardId);
+  else state.batchSelected.delete(cardId);
+  updateBatchBadge();
+}
+
+function batchSelectAll(on) {
+  state.batchSelected.clear();
+  if (on) state.cards.forEach(c => state.batchSelected.add(c.id));
+  renderLibraryList();
+}
+
+function batchSelectAnimated() {
+  state.batchSelected.clear();
+  state.cards.forEach(c => { if (isAnimatedCard(c)) state.batchSelected.add(c.id); });
+  renderLibraryList();
+  showToast("已选中 " + state.batchSelected.size + " 张含流光或动效皮肤的卡牌");
+}
+
+function renderLibraryList() {
+  const kw = (document.getElementById("libFilter").value || "").trim().toLowerCase();
+  document.getElementById("libCount").textContent = String(state.cards.length);
+  const box = document.getElementById("libList");
+  box.innerHTML = "";
+  state.cards.forEach((c, idx) => {
+    const realmTxt = REALM_NAMES[c.realm] || "炼气";
+    if (kw && !c.name.toLowerCase().includes(kw) && !realmTxt.includes(kw)) return;
+    const div = document.createElement("div");
+    div.className = "card-item" + (idx === state.selectedIndex ? " sel" : "");
+    div.onclick = () => selectCard(idx);
+    const checked = state.batchSelected.has(c.id) ? "checked" : "";
+    const q = QUALITY_NAMES[c.skinQuality] || "";
+    const qCls = QUALITY_PILL_CLS[c.skinQuality] || "gold";
+    const qTag = q ? `<span class="pill ${qCls}">${q}</span>` : "";
+    div.innerHTML = `
+      <span style="display:flex;align-items:center;gap:6px;min-width:0;flex:1">
+        <input type="checkbox" class="card-chk" ${checked} onclick="event.stopPropagation();toggleBatchSelect('${escapeHtml(c.id)}',this.checked)" />
+        <span class="card-item-name" title="${escapeHtml(c.name || '未命名')}">${escapeHtml(c.name || "未命名")}</span>
+      </span>
+      <span style="display:flex;gap:4px;align-items:center">${qTag}<span class="pill">${realmTxt}</span></span>
+    `;
+    box.appendChild(div);
+  });
+  updateBatchBadge();
+}
+
+function selectCard(idx) {
+  if (idx < 0 || idx >= state.cards.length) return;
+  state.selectedIndex = idx;
+  clearAnimPreview();
+  invalidateAnimCache();
+  renderLibraryList();
+  syncFormFromCard();
+  requestRender(true);
+}
+
+function createNewCard() {
+  const num = state.cards.length + 1;
+  const card = normalizeCard({
+    id: "diy_" + Date.now(),
+    name: "新仙牌" + num,
+    author: state.defaultAuthor
+  });
+  state.cards.push(card);
+  state.selectedIndex = state.cards.length - 1;
+  renderLibraryList();
+  syncFormFromCard();
+  scheduleSave();
+  requestRender(true);
+  showToast("已新建卡牌");
+}
+
+function duplicateCard() {
+  const cur = currentCard();
+  if (!cur) return createNewCard();
+  const copy = normalizeCard(JSON.parse(JSON.stringify(cur)));
+  copy.id = "diy_" + Date.now();
+  copy.name = (cur.name + "-副本").slice(0, 32);
+  state.cards.push(copy);
+  state.selectedIndex = state.cards.length - 1;
+  renderLibraryList();
+  syncFormFromCard();
+  scheduleSave();
+  requestRender(true);
+  showToast("已复制当前卡牌");
+}
+
+function deleteCard() {
+  if (state.cards.length <= 1) { showToast("至少保留一张卡牌", "warn"); return; }
+  state.cards.splice(state.selectedIndex, 1);
+  if (state.selectedIndex >= state.cards.length) state.selectedIndex = state.cards.length - 1;
+  renderLibraryList();
+  syncFormFromCard();
+  scheduleSave();
+  requestRender(true);
+  showToast("已删除卡牌");
+}
+
+// ========== 原版卡牌模糊检索 & 立绘提取 ==========
+function renderOfficialList() {
+  const q = (document.getElementById("officialQuery").value || "").trim().toLowerCase();
+  const listEl = document.getElementById("officialList");
+  listEl.innerHTML = "";
+  if (state.officialCards.length === 0) {
+    listEl.innerHTML = `<div style="padding:10px;color:var(--muted);font-size:12px">进入游戏大厅后点击顶部「刷新」即可加载全部原版卡牌</div>`;
+    return;
+  }
+
+  let matches = [];
+  for (let i = 0; i < state.officialCards.length; i++) {
+    const c = state.officialCards[i];
+    if (!q) {
+      if (matches.length < 30) matches.push(c);
+      continue;
+    }
+    const hay = (c.name + " " + c.id + " " + c.realmName + " " + c.sectName + " " + c.careerName).toLowerCase();
+    // 优先前缀命中，其次包含命中，也支持字序模糊命中
+    if (hay.includes(q) || isSubsequence(q, c.name.toLowerCase())) {
+      matches.push(c);
+    }
+  }
+  if (q) {
+    matches.sort((a, b) => {
+      const aPre = a.name.toLowerCase().startsWith(q) ? 0 : (a.name.toLowerCase().includes(q) ? 1 : 2);
+      const bPre = b.name.toLowerCase().startsWith(q) ? 0 : (b.name.toLowerCase().includes(q) ? 1 : 2);
+      return aPre - bPre || a.id - b.id;
+    });
+  }
+
+  const shown = matches.slice(0, 60);
+  document.getElementById("officialCount").textContent = q ? (`命中 ${matches.length} 张`) : (`共 ${state.officialCards.length} 张`);
+  if (shown.length === 0) {
+    listEl.innerHTML = `<div style="padding:10px;color:var(--muted);font-size:12px">未找到匹配「${escapeHtml(q)}」的原版卡</div>`;
+    return;
+  }
+
+  shown.forEach(c => {
+    const row = document.createElement("div");
+    row.className = "official-row" + (state.selectedOfficial && state.selectedOfficial.id === c.id ? " sel" : "");
+    row.onclick = () => selectOfficialCard(c);
+    const origin = c.career !== "None" ? c.careerName : (c.sect !== "None" ? c.sectName : "通用");
+    row.innerHTML = `
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>${escapeHtml(c.name)}</strong> <span style="color:var(--muted)">#${c.id}</span></span>
+      <span class="pill">${escapeHtml(c.realmName)}·${escapeHtml(origin)}</span>
+    `;
+    listEl.appendChild(row);
+  });
+}
+
+function isSubsequence(needle, hay) {
+  let j = 0;
+  for (let i = 0; i < hay.length && j < needle.length; i++) {
+    if (hay[i] === needle[j]) j++;
+  }
+  return j === needle.length;
+}
+
+function selectOfficialCard(c) {
+  state.selectedOfficial = c;
+  renderOfficialList();
+  const box = document.getElementById("officialDetail");
+  box.style.display = "flex";
+  document.getElementById("officialSelName").textContent = c.name;
+  document.getElementById("officialSelMeta").textContent = c.realmName + " · #" + c.id;
+
+  const sel = document.getElementById("officialSkinSelect");
+  sel.innerHTML = `<option value="0">默认原画 (0)</option>`;
+  if (Array.isArray(c.skins) && c.skins.length > 0) {
+    c.skins.forEach(sk => {
+      const opt = document.createElement("option");
+      opt.value = String(sk.id);
+      opt.textContent = sk.label || ("皮肤 #" + sk.id);
+      if (sk.animated) opt.dataset.animated = "1";
+      sel.appendChild(opt);
+    });
+  } else if (Array.isArray(c.skinIds)) {
+    c.skinIds.forEach(sid => {
+      const opt = document.createElement("option");
+      opt.value = String(sid);
+      opt.textContent = "皮肤 #" + sid;
+      sel.appendChild(opt);
+    });
+  }
+  previewSelectedOfficialArt();
+}
+
+async function previewSelectedOfficialArt() {
+  const c = state.selectedOfficial;
+  if (!c) return;
+  const skinId = parseInt(document.getElementById("officialSkinSelect").value, 10) || 0;
+  const img = document.getElementById("officialArtThumb");
+  try {
+    const r = await fetch(`/api/official-art?cardId=${c.id}&skinId=${skinId}&name=${encodeURIComponent(c.name)}&save=0`);
+    if (!r.ok) return;
+    const blob = await r.blob();
+    if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
+    const u = URL.createObjectURL(blob);
+    img.dataset.url = u;
+    img.src = u;
+  } catch {}
+}
+
+function applySelectedOfficialArt() {
+  const c = state.selectedOfficial;
+  const cur = currentCard();
+  if (!c || !cur) return;
+  const sel = document.getElementById("officialSkinSelect");
+  const skinId = parseInt(sel.value, 10) || 0;
+  const isAnimSkin = sel.selectedOptions && sel.selectedOptions[0] && sel.selectedOptions[0].dataset.animated === "1";
+  cur.artImagePath = "";
+  cur.artCardId = c.id;
+  cur.artSkinId = skinId;
+  cur.artScale = 1; cur.artOffsetX = 0; cur.artOffsetY = 0;
+  clearAnimPreview();
+  invalidateAnimCache();
+  syncFormFromCard();
+  renderLibraryList();
+  scheduleSave();
+  requestRender(true);
+  showToast(isAnimSkin
+    ? `已套用原版「${c.name}」动效皮肤（可直接预览与导出 GIF）`
+    : `已套用原版「${c.name}」立绘`);
+}
+
+function importSelectedOfficialTemplate() {
+  const c = state.selectedOfficial;
+  if (!c) return;
+  const skinId = parseInt(document.getElementById("officialSkinSelect").value, 10) || 0;
+  const tpl = normalizeCard({
+    id: "diy_" + Date.now(),
+    name: c.name,
+    realm: c.realm,
+    starLevel: 1,
+    sect: c.sect,
+    career: c.career,
+    cardType: c.cardType,
+    subcategory: c.subcategory,
+    animaCost: c.animaCost,
+    animaCostLv2: c.animaCostLv2 !== undefined ? c.animaCostLv2 : -1,
+    animaCostLv3: c.animaCostLv3 !== undefined ? c.animaCostLv3 : -1,
+    hpCost: c.hpCost,
+    hpCostLv2: c.hpCostLv2 !== undefined ? c.hpCostLv2 : -1,
+    hpCostLv3: c.hpCostLv3 !== undefined ? c.hpCostLv3 : -1,
+    actionAgain: c.actionAgain,
+    artCardId: c.id,
+    artSkinId: skinId,
+    artImagePath: "",
+    descLv1: c.descLv1 || "",
+    descLv2: c.descLv2 || "",
+    descLv3: c.descLv3 || "",
+    author: state.defaultAuthor
+  });
+  state.cards.push(tpl);
+  state.selectedIndex = state.cards.length - 1;
+  renderLibraryList();
+  syncFormFromCard();
+  scheduleSave();
+  requestRender(true);
+  showToast(`已导入原版「${c.name}」三档模板（含各星级蓝/血耗）`);
+}
+
+async function exportSelectedOfficialArt() {
+  const c = state.selectedOfficial;
+  if (!c) return;
+  const skinId = parseInt(document.getElementById("officialSkinSelect").value, 10) || 0;
+  try {
+    const r = await fetch(`/api/official-art?cardId=${c.id}&skinId=${skinId}&name=${encodeURIComponent(c.name)}&save=1`);
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      throw new Error(err.error || "导出原版立绘失败");
+    }
+    const savedPath = decodeURIComponent(r.headers.get("X-Diy-Saved-Path") || "");
+    showToast("已保存纯净原版立绘 PNG：" + (savedPath || c.name), "ok", "打开立绘目录", () => openFolder("art"));
+  } catch (e) {
+    showToast("导出失败：" + e.message, "err");
+  }
+}
+
+// ========== 表单同步 ==========
+function syncFormFromCard() {
+  const c = currentCard();
+  if (!c) return;
+  document.getElementById("fName").value = c.name || "";
+  updateNameBadge(c.name);
+  document.getElementById("fAuthor").value = c.author || "";
+  document.getElementById("fRealm").value = c.realm || "LianQi";
+  document.getElementById("fSect").value = c.sect || "None";
+  document.getElementById("fCareer").value = c.career || "None";
+  document.getElementById("fCardType").value = c.cardType || "Normal";
+  document.getElementById("fSubcategory").value = c.subcategory || "None";
+  document.getElementById("fSkinQuality").value = c.skinQuality || "Normal";
+  document.getElementById("fActionAgain").checked = !!c.actionAgain;
+  document.getElementById("fAutoColor").checked = c.autoColorNumbers !== false;
+  document.getElementById("fArtPath").value = c.artImagePath || "";
+  document.getElementById("fArtCardId").value = String(c.artCardId || 0);
+  document.getElementById("fArtSkinId").value = String(c.artSkinId || 0);
+
+  syncCropSliders();
+  syncStarAndDesc();
+  renderImageGrid();
+  loadCropPreviewImage();
+}
+
+function syncStarAndDesc() {
+  const c = currentCard();
+  if (!c) return;
+  const star = c.starLevel || 1;
+  for (let s = 1; s <= 3; s++) {
+    const btn = document.getElementById("starBtn" + s);
+    btn.className = star === s ? "active" : "";
+    btn.textContent = (star === s ? "● " : "") + s + " 级";
+    const tab = document.getElementById("tierTab" + s);
+    if (tab) tab.className = "sm" + (star === s ? " active" : "");
+  }
+  document.getElementById("descHdrText").textContent = `分星级消耗与文案（当前：${star} 级）`;
+  document.getElementById("lblAnimaStar").textContent = `${star}级灵气消耗`;
+  document.getElementById("lblHpStar").textContent = `${star}级生命消耗`;
+  document.getElementById("fAnima").value = String(getAnimaForStar(c, star));
+  document.getElementById("fHpCost").value = String(getHpForStar(c, star));
+  updateCostSummaryBadge(c);
+  document.getElementById("fDesc").value = getDescForStar(c, star);
+}
+
+function updateCostSummaryBadge(c) {
+  const a1 = getAnimaForStar(c, 1), a2 = getAnimaForStar(c, 2), a3 = getAnimaForStar(c, 3);
+  const h1 = getHpForStar(c, 1), h2 = getHpForStar(c, 2), h3 = getHpForStar(c, 3);
+  const diff = !(a1 === a2 && a2 === a3 && h1 === h2 && h2 === h3);
+  const el = document.getElementById("costSummaryBadge");
+  el.textContent = `三档灵气 ${a1}/${a2}/${a3} · 耗血 ${h1}/${h2}/${h3}`;
+  el.style.color = diff ? "var(--gold)" : "var(--muted)";
+}
+
+function onStarCostInput() {
+  const c = currentCard();
+  if (!c) return;
+  const star = c.starLevel || 1;
+  setAnimaForStar(c, star, document.getElementById("fAnima").value);
+  setHpForStar(c, star, document.getElementById("fHpCost").value);
+  updateCostSummaryBadge(c);
+  clearAnimPreview();
+  invalidateAnimCache();
+  scheduleSave();
+  requestRender(false);
+}
+
+function syncCostsToAllStars() {
+  const c = currentCard();
+  if (!c) return;
+  const star = c.starLevel || 1;
+  const a = getAnimaForStar(c, star);
+  const h = getHpForStar(c, star);
+  c.animaCost = a; c.animaCostLv2 = a; c.animaCostLv3 = a;
+  c.hpCost = h; c.hpCostLv2 = h; c.hpCostLv3 = h;
+  updateCostSummaryBadge(c);
+  clearAnimPreview();
+  invalidateAnimCache();
+  scheduleSave();
+  requestRender(true);
+  showToast(`已将 ${star} 级消耗（灵气 ${a} / 耗血 ${h}）同步到 1/2/3 级`);
+}
+
+function getDescForStar(c, star) {
+  if (star === 3 && c.descLv3) return c.descLv3;
+  if (star === 2 && c.descLv2) return c.descLv2;
+  return c.descLv1 || "";
+}
+
+function setDescForStar(c, star, val) {
+  if (star === 3) c.descLv3 = val;
+  else if (star === 2) c.descLv2 = val;
+  else c.descLv1 = val;
+}
+
+function onSectChange() {
+  const c = currentCard();
+  if (!c) return;
+  const v = document.getElementById("fSect").value;
+  if (v !== "None") document.getElementById("fCareer").value = "None";
+  onBasicInput();
+}
+
+function onCareerChange() {
+  const c = currentCard();
+  if (!c) return;
+  const v = document.getElementById("fCareer").value;
+  if (v !== "None") document.getElementById("fSect").value = "None";
+  onBasicInput();
+}
+
+function onBasicInput() {
+  const c = currentCard();
+  if (!c) return;
+  c.author = document.getElementById("fAuthor").value;
+  c.realm = document.getElementById("fRealm").value;
+  c.sect = document.getElementById("fSect").value;
+  c.career = document.getElementById("fCareer").value;
+  c.cardType = document.getElementById("fCardType").value;
+  c.subcategory = document.getElementById("fSubcategory").value;
+  c.skinQuality = document.getElementById("fSkinQuality").value;
+  c.actionAgain = document.getElementById("fActionAgain").checked;
+  c.autoColorNumbers = document.getElementById("fAutoColor").checked;
+  c.artCardId = Math.max(0, parseInt(document.getElementById("fArtCardId").value, 10) || 0);
+  c.artSkinId = Math.max(0, parseInt(document.getElementById("fArtSkinId").value, 10) || 0);
+
+  clearAnimPreview();
+  invalidateAnimCache();
+  renderLibraryList();
+  scheduleSave();
+  requestRender(false);
+}
+
+function onDescInput() {
+  const c = currentCard();
+  if (!c) return;
+  setDescForStar(c, c.starLevel, document.getElementById("fDesc").value);
+  clearAnimPreview();
+  invalidateAnimCache();
+  scheduleSave();
+  requestRender(false);
+}
+
+function syncDescToAllStars() {
+  const c = currentCard();
+  if (!c) return;
+  const cur = document.getElementById("fDesc").value;
+  c.descLv1 = cur; c.descLv2 = cur; c.descLv3 = cur;
+  invalidateAnimCache();
+  scheduleSave();
+  requestRender(true);
+  showToast("已将当前描述同步到 1/2/3 级");
+}
+
+function insertSnippet(text) {
+  const ta = document.getElementById("fDesc");
+  const start = ta.selectionStart || 0;
+  const end = ta.selectionEnd || 0;
+  ta.value = ta.value.slice(0, start) + text + ta.value.slice(end);
+  ta.focus();
+  ta.selectionStart = ta.selectionEnd = start + text.length;
+  onDescInput();
+}
+
+function wrapOrInsertBold() {
+  const ta = document.getElementById("fDesc");
+  const start = ta.selectionStart || 0;
+  const end = ta.selectionEnd || 0;
+  const selected = ta.value.slice(start, end);
+  if (selected.length > 0) {
+    const wrapped = "[" + selected + "]";
+    ta.value = ta.value.slice(0, start) + wrapped + ta.value.slice(end);
+    ta.focus();
+    ta.selectionStart = ta.selectionEnd = start + wrapped.length;
+  } else {
+    const placeholder = "[加粗词]";
+    ta.value = ta.value.slice(0, start) + placeholder + ta.value.slice(end);
+    ta.focus();
+    ta.selectionStart = start + 1;
+    ta.selectionEnd = start + placeholder.length - 1;
+  }
+  onDescInput();
+}
+
+function setStarLevel(star) {
+  const c = currentCard();
+  if (!c) return;
+  c.starLevel = star;
+  clearAnimPreview();
+  invalidateAnimCache();
+  syncStarAndDesc();
+  scheduleSave();
+  requestRender(true);
+}
+
+function setPreviewMode(trio) {
+  state.trioMode = trio;
+  clearAnimPreview();
+  document.getElementById("btnModeSingle").className = "sm" + (!trio ? " active" : "");
+  document.getElementById("btnModeTrio").className = "sm" + (trio ? " active" : "");
+  document.getElementById("previewHud").textContent = trio
+    ? "三连图鉴视图：点击左/中/右对应卡牌即可切换编辑 1/2/3 级"
+    : "单卡模式可左键拖动立绘偏移、滚轮缩放，或直接把图片拖入窗口";
+  requestRender(true);
+}
+
+function toggleStageBg() {
+  state.checkerBg = !state.checkerBg;
+  const w = document.getElementById("stageWrap");
+  w.className = "stage-wrap " + (state.checkerBg ? "stage-bg-checker" : "stage-bg-dark");
+  document.getElementById("btnBgToggle").textContent = state.checkerBg ? "棋盘底" : "墨玉底";
+}
+
+function switchTab(idx) {
+  for (let i = 0; i < 3; i++) {
+    document.getElementById("tabBtn" + i).className = i === idx ? "active" : "";
+    document.getElementById("tabPane" + i).className = "tab-pane" + (i === idx ? " active" : "");
+  }
+  if (idx === 1) drawCropCanvas();
+}
+
+// ========== 真机实时渲染 ==========
+function requestRender(immediate) {
+  clearTimeout(state.renderTimer);
+  if (immediate) { doRenderPreview(); return; }
+  state.renderTimer = setTimeout(doRenderPreview, 180);
+}
+
+async function doRenderPreview() {
+  const c = currentCard();
+  if (!c || state.busyAnim) return;
+  const seq = ++state.renderSeq;
+  try {
+    const r = await fetch("/api/render", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ card: c, trio: state.trioMode, save: false, scale: state.trioMode ? 1.25 : 1.45 })
+    });
+    if (seq !== state.renderSeq) return;
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      showToast(err.error || "预览渲染失败", "warn");
+      return;
+    }
+    const isNative = r.headers.get("X-Diy-Native") === "1";
+    const badge = document.getElementById("renderModeBadge");
+    badge.style.display = "inline-block";
+    badge.textContent = isNative ? "原生 CardItem" : "仿原生兜底";
+
+    const warn = r.headers.get("X-Diy-Warning");
+    if (warn) showToast(decodeURIComponent(warn), "warn");
+
+    const blob = await r.blob();
+    if (seq !== state.renderSeq) return;
+    const img = document.getElementById("previewImg");
+    if (img.dataset.url && !state.animUrl) URL.revokeObjectURL(img.dataset.url);
+    const u = URL.createObjectURL(blob);
+    img.dataset.url = u;
+    img.src = u;
+    setConnected(true);
+  } catch (e) {
+    setConnected(false);
+  }
+}
+
+async function exportStaticPng(trio) {
+  const c = currentCard();
+  if (!c) return;
+  showToast(trio ? "正在导出 1/2/3 级三连高清 PNG..." : "正在导出单卡高清 PNG...");
+  try {
+    const r = await fetch("/api/render", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ card: c, trio: trio, save: true, scale: 2.0 })
+    });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      throw new Error(err.error || "导出 PNG 失败");
+    }
+    const saved = decodeURIComponent(r.headers.get("X-Diy-Saved-Path") || "");
+    showToast("高清 PNG 已保存：" + saved, "ok", "打开导出目录", () => openFolder("exports"));
+  } catch (e) {
+    showToast("导出失败：" + e.message, "err");
+  }
+}
+
+// ========== 本地文件选图 + 托管 PNG + 60 FPS 裁剪 ==========
+function setupDragAndDrop() {
+  const zones = [document.getElementById("dropzone"), document.getElementById("stageWrap")];
+  zones.forEach(z => {
+    z.addEventListener("dragover", e => { e.preventDefault(); z.classList.add("dragover"); });
+    z.addEventListener("dragleave", () => z.classList.remove("dragover"));
+    z.addEventListener("drop", e => {
+      e.preventDefault(); z.classList.remove("dragover");
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) handleLocalImageFile(file);
+    });
+  });
+}
+
+function onFilePicked(e) {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (file) handleLocalImageFile(file);
+}
+
+async function handleLocalImageFile(file) {
+  const cur = currentCard();
+  if (!cur) return;
+  showToast("正在转码并托管图片：" + file.name + " ...");
+  try {
+    // 浏览器端无损解码任意格式（PNG/JPG/WebP/BMP）并规范输出 PNG（超大图限 1024px）
+    const pngBlob = await convertImageFileToPngBlob(file, 1024);
+    const pngName = file.name.replace(/\.[^.]+$/, "") + ".png";
+    const r = await fetch("/api/images/upload?name=" + encodeURIComponent(pngName), {
+      method: "POST",
+      headers: { "Content-Type": "image/png" },
+      body: pngBlob
+    });
+    const data = await r.json();
+    if (!data.ok) throw new Error(data.error || "上传失败");
+
+    state.images = data.images || state.images;
+    cur.artImagePath = data.fileName;
+    cur.artScale = 1; cur.artOffsetX = 0; cur.artOffsetY = 0;
+    syncFormFromCard();
+    scheduleSave();
+    requestRender(true);
+    showToast("已导入并托管至 Images/" + data.fileName, "ok", "打开 Images 目录", () => openFolder("images"));
+  } catch (e) {
+    showToast("导入图片失败：" + e.message, "err");
+  }
+}
+
+function convertImageFileToPngBlob(file, maxDim) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let w = img.naturalWidth || img.width;
+      let h = img.naturalHeight || img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w >= h) { h = Math.max(1, Math.round(h * maxDim / w)); w = maxDim; }
+        else { w = Math.max(1, Math.round(w * maxDim / h)); h = maxDim; }
+      }
+      const cv = document.createElement("canvas");
+      cv.width = w; cv.height = h;
+      const ctx = cv.getContext("2d");
+      ctx.drawImage(img, 0, 0, w, h);
+      cv.toBlob(blob => blob ? resolve(blob) : reject(new Error("PNG 编码失败")), "image/png");
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("浏览器无法解析该图片文件")); };
+    img.src = url;
+  });
+}
+
+async function applyManualPath() {
+  const cur = currentCard();
+  if (!cur) return;
+  const raw = document.getElementById("fArtPath").value || "";
+  if (!raw.trim()) { clearCustomArt(); return; }
+  try {
+    const r = await fetch("/api/images/resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: raw })
+    });
+    const d = await r.json();
+    if (d.normalizedPath) document.getElementById("fArtPath").value = d.normalizedPath;
+    if (!d.ok) {
+      showToast(d.error || "路径校验失败", "err");
+      return;
+    }
+    cur.artImagePath = d.normalizedPath;
+    syncFormFromCard();
+    scheduleSave();
+    requestRender(true);
+    showToast(`已应用图片（${d.width}×${d.height}）`);
+  } catch (e) {
+    showToast("校验路径失败：" + e.message, "err");
+  }
+}
+
+function clearCustomArt() {
+  const cur = currentCard();
+  if (!cur) return;
+  cur.artImagePath = "";
+  cur.artScale = 1; cur.artOffsetX = 0; cur.artOffsetY = 0;
+  syncFormFromCard();
+  scheduleSave();
+  requestRender(true);
+  showToast("已清除自定义图片，恢复原版立绘 ID");
+}
+
+function renderImageGrid() {
+  const cur = currentCard();
+  const active = cur ? (cur.artImagePath || "") : "";
+  const grid = document.getElementById("imgGrid");
+  grid.innerHTML = "";
+  if (state.images.length === 0) {
+    grid.innerHTML = `<div style="grid-column:1/-1;color:var(--muted);font-size:12px;padding:6px">Images/ 暂无托管图片，点击上方选图导入</div>`;
+    return;
+  }
+  state.images.forEach(name => {
+    const tile = document.createElement("div");
+    tile.className = "img-tile" + (active.toLowerCase() === name.toLowerCase() ? " sel" : "");
+    tile.onclick = () => {
+      if (!cur) return;
+      cur.artImagePath = name;
+      cur.artScale = 1; cur.artOffsetX = 0; cur.artOffsetY = 0;
+      syncFormFromCard();
+      scheduleSave();
+      requestRender(true);
+    };
+    tile.innerHTML = `<img src="/api/images/file?name=${encodeURIComponent(name)}" loading="lazy" /><span title="${escapeHtml(name)}">${escapeHtml(name)}</span>`;
+    grid.appendChild(tile);
+  });
+}
+
+function syncCropSliders() {
+  const c = currentCard();
+  if (!c) return;
+  const s = Number(c.artScale || 1).toFixed(2);
+  const ox = Math.round(c.artOffsetX || 0);
+  const oy = Math.round(c.artOffsetY || 0);
+  document.getElementById("rScale").value = s;
+  document.getElementById("nScale").value = s;
+  document.getElementById("rOffX").value = ox;
+  document.getElementById("nOffX").value = ox;
+  document.getElementById("rOffY").value = oy;
+  document.getElementById("nOffY").value = oy;
+  drawCropCanvas();
+}
+
+function onCropControlChange(src) {
+  const c = currentCard();
+  if (!c) return;
+  if (src === "range") {
+    c.artScale = parseFloat(document.getElementById("rScale").value) || 1;
+    c.artOffsetX = parseFloat(document.getElementById("rOffX").value) || 0;
+    c.artOffsetY = parseFloat(document.getElementById("rOffY").value) || 0;
+  } else {
+    c.artScale = Math.max(0.25, Math.min(4, parseFloat(document.getElementById("nScale").value) || 1));
+    c.artOffsetX = Math.max(-400, Math.min(400, parseFloat(document.getElementById("nOffX").value) || 0));
+    c.artOffsetY = Math.max(-400, Math.min(400, parseFloat(document.getElementById("nOffY").value) || 0));
+  }
+  syncCropSliders();
+  scheduleSave();
+  requestRender(false);
+}
+
+function resetCrop() {
+  const c = currentCard();
+  if (!c) return;
+  c.artScale = 1; c.artOffsetX = 0; c.artOffsetY = 0;
+  syncCropSliders();
+  scheduleSave();
+  requestRender(true);
+}
+
+function loadCropPreviewImage() {
+  const c = currentCard();
+  if (!c || !c.artImagePath) {
+    state.cropImg = null; state.cropImgName = "";
+    drawCropCanvas();
+    return;
+  }
+  if (state.cropImgName === c.artImagePath && state.cropImg) {
+    drawCropCanvas();
+    return;
+  }
+  const img = new Image();
+  img.onload = () => { state.cropImg = img; state.cropImgName = c.artImagePath; drawCropCanvas(); };
+  img.onerror = () => { state.cropImg = null; state.cropImgName = ""; drawCropCanvas(); };
+  img.src = "/api/images/file?name=" + encodeURIComponent(c.artImagePath) + "&t=" + Date.now();
+}
+
+function drawCropCanvas() {
+  const cv = document.getElementById("cropCanvas");
+  if (!cv) return;
+  const ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#090d12";
+  ctx.fillRect(0, 0, W, H);
+
+  const c = currentCard();
+  if (state.cropImg && c) {
+    const iw = state.cropImg.naturalWidth || 1;
+    const ih = state.cropImg.naturalHeight || 1;
+    const fit = Math.min(W / iw, H / ih);
+    const drawW = iw * fit * (c.artScale || 1);
+    const drawH = ih * fit * (c.artScale || 1);
+    // Unity anchoredPosition Y 向上为正，Canvas Y 向下为正
+    const cx = W * 0.5 + (c.artOffsetX || 0) * 1.1;
+    const cy = H * 0.5 - (c.artOffsetY || 0) * 1.1;
+    ctx.drawImage(state.cropImg, cx - drawW * 0.5, cy - drawH * 0.5, drawW, drawH);
+  } else {
+    ctx.fillStyle = "#6c7886";
+    ctx.font = "14px Microsoft YaHei";
+    ctx.textAlign = "center";
+    ctx.fillText("选择自定义图后", W / 2, H / 2 - 8);
+    ctx.fillText("可在此 60FPS 裁剪", W / 2, H / 2 + 16);
+  }
+
+  // 参考十字线与安全框
+  ctx.strokeStyle = "rgba(228,195,115,0.35)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(4, 4, W - 8, H - 8);
+}
+
+function setupCropCanvasInteractions() {
+  const cv = document.getElementById("cropCanvas");
+  let dragging = false, sx = 0, sy = 0, ox0 = 0, oy0 = 0;
+  cv.addEventListener("mousedown", e => {
+    const c = currentCard();
+    if (!c) return;
+    dragging = true; sx = e.clientX; sy = e.clientY;
+    ox0 = c.artOffsetX || 0; oy0 = c.artOffsetY || 0;
+  });
+  window.addEventListener("mousemove", e => {
+    if (!dragging) return;
+    const c = currentCard();
+    if (!c) return;
+    c.artOffsetX = Math.max(-400, Math.min(400, ox0 + (e.clientX - sx) * 1.4));
+    c.artOffsetY = Math.max(-400, Math.min(400, oy0 - (e.clientY - sy) * 1.4));
+    syncCropSliders();
+  });
+  window.addEventListener("mouseup", () => {
+    if (!dragging) return;
+    dragging = false;
+    scheduleSave();
+    requestRender(true);
+  });
+  cv.addEventListener("wheel", e => {
+    e.preventDefault();
+    const c = currentCard();
+    if (!c) return;
+    const step = e.deltaY < 0 ? 0.08 : -0.08;
+    c.artScale = Math.max(0.25, Math.min(4, Math.round(((c.artScale || 1) + step) * 100) / 100));
+    syncCropSliders();
+    scheduleSave();
+    requestRender(false);
+  }, { passive: false });
+}
+
+function setupPreviewInteractions() {
+  const img = document.getElementById("previewImg");
+  let dragging = false, moved = false, sx = 0, sy = 0, ox0 = 0, oy0 = 0;
+  img.addEventListener("mousedown", e => {
+    if (e.button !== 0) return;
+    const c = currentCard();
+    if (!c) return;
+    if (state.trioMode) {
+      const rect = img.getBoundingClientRect();
+      const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+      const star = relX < 0.333 ? 1 : (relX < 0.666 ? 2 : 3);
+      setStarLevel(star);
+      return;
+    }
+    dragging = true; moved = false; sx = e.clientX; sy = e.clientY;
+    ox0 = c.artOffsetX || 0; oy0 = c.artOffsetY || 0;
+  });
+  window.addEventListener("mousemove", e => {
+    if (!dragging) return;
+    const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
+    const c = currentCard();
+    if (!c) return;
+    c.artOffsetX = Math.max(-400, Math.min(400, ox0 + dx * 0.7));
+    c.artOffsetY = Math.max(-400, Math.min(400, oy0 - dy * 0.7));
+    syncCropSliders();
+    document.getElementById("previewHud").textContent =
+      `拖动裁剪中：缩放 ${c.artScale.toFixed(2)}x · 偏移 (${Math.round(c.artOffsetX)}, ${Math.round(c.artOffsetY)})（松手刷新真机卡面）`;
+  });
+  window.addEventListener("mouseup", () => {
+    if (!dragging) return;
+    dragging = false;
+    if (moved) {
+      scheduleSave();
+      requestRender(true);
+    }
+  });
+  img.addEventListener("wheel", e => {
+    if (state.trioMode) return;
+    e.preventDefault();
+    const c = currentCard();
+    if (!c) return;
+    const step = e.deltaY < 0 ? 0.1 : -0.1;
+    c.artScale = Math.max(0.25, Math.min(4, Math.round(((c.artScale || 1) + step) * 100) / 100));
+    syncCropSliders();
+    document.getElementById("previewHud").textContent = `缩放：${c.artScale.toFixed(2)}x`;
+    scheduleSave();
+    requestRender(false);
+  }, { passive: false });
+}
+
+// ========== 目录与 JSON 导入导出 ==========
+function renderDirInfo() {
+  const d = state.directories;
+  document.getElementById("dirInfoBox").innerHTML =
+    `<strong>成品导出 (Exports/)</strong>：${escapeHtml(d.exports)}<br>` +
+    `<strong>原版立绘 (Exports/Art/)</strong>：${escapeHtml(d.art)}<br>` +
+    `<strong>托管图库 (Images/)</strong>：${escapeHtml(d.images)}<br>` +
+    `<strong>数据根目录 (CardDiy/)</strong>：${escapeHtml(d.root)}`;
+}
+
+async function openFolder(kind) {
+  try {
+    const r = await fetch("/api/open-folder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind })
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || "无法打开目录");
+  } catch (e) {
+    showToast("打开文件夹失败：" + e.message, "err");
+  }
+}
+
+function generateSingleJson() {
+  const c = currentCard();
+  if (!c) return;
+  document.getElementById("jsonBox").value = JSON.stringify(c, null, 2);
+  showToast("已生成当前单卡 JSON");
+}
+
+function generatePackJson() {
+  document.getElementById("jsonBox").value = JSON.stringify({ schemaVersion: 4, cards: state.cards }, null, 2);
+  showToast("已生成全卡包 JSON（共 " + state.cards.length + " 张）");
+}
+
+async function copyJsonBox() {
+  const txt = document.getElementById("jsonBox").value;
+  if (!txt) { showToast("文本框为空", "warn"); return; }
+  try {
+    await navigator.clipboard.writeText(txt);
+    showToast("已复制到剪贴板");
+  } catch {
+    document.getElementById("jsonBox").select();
+    document.execCommand("copy");
+    showToast("已复制到剪贴板");
+  }
+}
+
+function importJsonFromBox() {
+  const raw = document.getElementById("jsonBox").value.trim();
+  if (!raw) { showToast("请先粘贴 JSON 内容", "warn"); return; }
+  try {
+    const parsed = JSON.parse(raw);
+    let incoming = [];
+    if (Array.isArray(parsed)) incoming = parsed;
+    else if (parsed && Array.isArray(parsed.cards)) incoming = parsed.cards;
+    else if (parsed && typeof parsed === "object") incoming = [parsed];
+    if (incoming.length === 0) throw new Error("未发现卡牌数据");
+
+    incoming.forEach(item => {
+      const c = normalizeCard(item);
+      if (state.cards.some(x => x.id === c.id)) c.id = "diy_" + Date.now() + "_" + Math.floor(Math.random() * 1000);
+      state.cards.push(c);
+    });
+    state.selectedIndex = state.cards.length - 1;
+    renderLibraryList();
+    syncFormFromCard();
+    saveLibraryToGame(false);
+    requestRender(true);
+    showToast(`成功导入 ${incoming.length} 张 DIY 卡牌`);
+  } catch (e) {
+    showToast("JSON 解析失败：" + e.message, "err");
+  }
+}
+
+async function exportJsonFile() {
+  const c = currentCard();
+  if (!c) return;
+  const json = JSON.stringify(c, null, 2);
+  document.getElementById("jsonBox").value = json;
+  try {
+    const r = await fetch("/api/export/json", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fileName: (c.name || "diy_card") + "_" + c.id, json })
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || "写入失败");
+    showToast("已导出 JSON：" + d.savedPath, "ok", "打开根目录", () => openFolder("root"));
+  } catch (e) {
+    showToast("导出失败：" + e.message, "err");
+  }
+}
+
+async function importLatestJsonFile() {
+  try {
+    const r = await fetch("/api/import/latest-json", { method: "POST" });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || "未找到文件");
+    document.getElementById("jsonBox").value = d.json;
+    importJsonFromBox();
+  } catch (e) {
+    showToast("导入失败：" + e.message, "err");
+  }
+}
+
+// ========== 高速动效录制、一键直出、批量队列与纯 JS GIF89a 编码 ==========
+function clearAnimPreview() {
+  if (state.animUrl) {
+    URL.revokeObjectURL(state.animUrl);
+    state.animUrl = null;
+  }
+  document.getElementById("previewBadge").style.display = "none";
+}
+
+function invalidateAnimCache() {
+  state.lastAnimKey = "";
+  state.lastAnimBlob = null;
+}
+
+function getAnimPresetConfig(trio) {
+  const preset = document.getElementById("gifPreset").value || "fast";
+  if (preset === "hd") {
+    return { preset: "hd", totalFrames: 30, fps: 15, captureScale: trio ? 1.0 : 1.15, maxSide: trio ? 680 : 380 };
+  }
+  return { preset: "fast", totalFrames: 18, fps: 12, captureScale: trio ? 0.85 : 0.95, maxSide: trio ? 580 : 330 };
+}
+
+function buildGifFileName(card, trio) {
+  const realmTxt = REALM_NAMES[card.realm] || "炼气";
+  const qTag = QUALITY_NAMES[card.skinQuality] || "";
+  const qSeg = qTag ? ("_" + qTag) : "";
+  const suffix = trio ? "_1-3级三联动效" : ("_" + (card.starLevel || 1) + "级动效");
+  return (card.name || card.id) + "_" + realmTxt + qSeg + suffix + ".gif";
+}
+
+function buildAnimCacheKey(card, trio, cfg, transparent) {
+  return JSON.stringify({ card, trio, preset: cfg.preset, transparent });
+}
+
+async function previewAnimation() {
+  await runAnimationWorkflow(state.trioMode, false);
+}
+
+async function exportAnimatedGif(trio) {
+  await runAnimationWorkflow(trio, true);
+}
+
+async function captureAndEncodeGif(card, trio, cfg, transparent, onProgress) {
+  onProgress(5, `启动采帧（${cfg.totalFrames} 帧）...`);
+  const startRes = await fetch("/api/anim/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ card, trio, frames: cfg.totalFrames, fps: cfg.fps, scale: cfg.captureScale })
+  });
+  const startData = await startRes.json();
+  if (!startData.ok) throw new Error(startData.error || "无法启动动效采集");
+
+  // 1. 轮询等待游戏逐帧采集完毕
+  while (true) {
+    await sleep(90);
+    const sr = await fetch("/api/anim/status");
+    const st = await sr.json();
+    if (st.state === "error") throw new Error(st.error || "采集失败");
+    const pct = Math.min(55, Math.round((st.captured / Math.max(1, st.total)) * 55));
+    onProgress(pct, `真机采帧 ${st.captured}/${st.total}...`);
+    if (st.state === "done") break;
+  }
+
+  // 2. 6 路并发拉取 PNG 帧并按序解码为 RGBA ImageData
+  const total = cfg.totalFrames;
+  const bitmaps = new Array(total);
+  let loaded = 0;
+  const concurrency = 6;
+  let cursor = 0;
+  async function worker() {
+    while (true) {
+      const idx = cursor++;
+      if (idx >= total) return;
+      const fr = await fetch("/api/anim/frame?idx=" + idx);
+      if (!fr.ok) continue;
+      const blob = await fr.blob();
+      bitmaps[idx] = await createImageBitmap(blob);
+      loaded++;
+      const pct = 55 + Math.round((loaded / total) * 23);
+      onProgress(pct, `并发解码帧 ${loaded}/${total}...`);
+    }
+  }
+  const workers = [];
+  for (let w = 0; w < concurrency; w++) workers.push(worker());
+  await Promise.all(workers);
+
+  const frames = [];
+  let outW = 0, outH = 0;
+  const cv = document.createElement("canvas");
+  const ctx = cv.getContext("2d", { willReadFrequently: true });
+  for (let i = 0; i < total; i++) {
+    const bmp = bitmaps[i];
+    if (!bmp) continue;
+    if (outW === 0) {
+      const scale = Math.min(1, cfg.maxSide / Math.max(bmp.width, bmp.height));
+      outW = Math.max(2, Math.round(bmp.width * scale));
+      outH = Math.max(2, Math.round(bmp.height * scale));
+      cv.width = outW; cv.height = outH;
+    }
+    ctx.clearRect(0, 0, outW, outH);
+    if (!transparent) {
+      ctx.fillStyle = "#10141a";
+      ctx.fillRect(0, 0, outW, outH);
+    }
+    ctx.drawImage(bmp, 0, 0, outW, outH);
+    bmp.close();
+    frames.push(ctx.getImageData(0, 0, outW, outH).data);
+  }
+  if (frames.length === 0) throw new Error("未采集到有效帧");
+
+  // 3. 高速离线 GIF89a 编码（全局共享调色板 + 平坦 Int32Array LZW）
+  onProgress(84, "高速编码 GIF89a...");
+  await sleep(10);
+  const gifBytes = encodeGif89a(frames, outW, outH, Math.round(100 / cfg.fps), transparent);
+  onProgress(96, "编码完成");
+  return new Blob([gifBytes], { type: "image/gif" });
+}
+
+async function saveGifBlobToDisk(card, trio, gifBlob) {
+  const fname = buildGifFileName(card, trio);
+  const up = await fetch("/api/export/save-gif?name=" + encodeURIComponent(fname), {
+    method: "POST",
+    headers: { "Content-Type": "image/gif" },
+    body: gifBlob
+  });
+  const upd = await up.json();
+  if (!upd.ok) throw new Error(upd.error || "保存 GIF 失败");
+  return upd.savedPath;
+}
+
+async function runAnimationWorkflow(trio, saveToDisk) {
+  const c = currentCard();
+  if (!c) return;
+  if (state.busyAnim) { showToast("正在处理动效或批量任务，请稍候...", "warn"); return; }
+
+  const cfg = getAnimPresetConfig(trio);
+  const transparent = document.getElementById("gifBgMode").value === "transparent";
+  const cacheKey = buildAnimCacheKey(c, trio, cfg, transparent);
+
+  // 如果刚刚预览过完全相同的参数，一键导出直接秒存缓存 GIF
+  if (saveToDisk && state.lastAnimBlob && state.lastAnimKey === cacheKey) {
+    try {
+      const savedPath = await saveGifBlobToDisk(c, trio, state.lastAnimBlob);
+      showToast("动效 GIF 已秒速导出：" + savedPath, "ok", "打开导出目录", () => openFolder("exports"));
+      return;
+    } catch (e) {
+      showToast("保存失败：" + e.message, "err");
+      return;
+    }
+  }
+
+  state.busyAnim = true;
+  const wrap = document.getElementById("animProgressWrap");
+  const txt = document.getElementById("animProgressText");
+  const fill = document.getElementById("animProgressFill");
+  wrap.classList.add("show");
+  fill.style.width = "4%";
+  txt.textContent = "准备录制动效...";
+
+  try {
+    const gifBlob = await captureAndEncodeGif(c, trio, cfg, transparent, (pct, msg) => {
+      fill.style.width = pct + "%";
+      txt.textContent = msg;
+    });
+    fill.style.width = "100%";
+    state.lastAnimKey = cacheKey;
+    state.lastAnimBlob = gifBlob;
+
+    clearAnimPreview();
+    state.animUrl = URL.createObjectURL(gifBlob);
+    document.getElementById("previewImg").src = state.animUrl;
+    const badge = document.getElementById("previewBadge");
+    badge.style.display = "block";
+    badge.textContent = `动效预览中（${cfg.totalFrames}帧/${cfg.fps}fps，修改属性切回静态）`;
+
+    if (saveToDisk) {
+      const savedPath = await saveGifBlobToDisk(c, trio, gifBlob);
+      showToast("动效 GIF 已导出：" + savedPath, "ok", "打开导出目录", () => openFolder("exports"));
+    } else {
+      showToast(`流光动效预览已就绪（${cfg.totalFrames} 帧），点导出将秒速保存`);
+    }
+  } catch (e) {
+    showToast("动效处理失败：" + e.message, "err");
+  } finally {
+    state.busyAnim = false;
+    setTimeout(() => wrap.classList.remove("show"), 600);
+  }
+}
+
+function cancelBatchExport() {
+  state.batchCancel = true;
+  showToast("将在当前卡牌处理完毕后停止队列...", "warn");
+}
+
+async function runBatchExport() {
+  if (state.busyAnim) { showToast("已有录制或批量任务进行中", "warn"); return; }
+  const targets = state.cards.filter(c => state.batchSelected.has(c.id));
+  if (targets.length === 0) {
+    showToast("请先在左上方勾选要批量导出的卡牌（或点「选动效卡」）", "warn");
+    return;
+  }
+
+  const kind = document.getElementById("batchExportKind").value || "gif-single";
+  const isGif = kind.startsWith("gif");
+  const isTrio = kind.endsWith("trio");
+  const cfg = getAnimPresetConfig(isTrio);
+  const transparent = document.getElementById("gifBgMode").value === "transparent";
+
+  state.busyAnim = true;
+  state.batchCancel = false;
+  document.getElementById("btnBatchExport").disabled = true;
+  document.getElementById("btnBatchStop").style.display = "inline-block";
+
+  const wrap = document.getElementById("animProgressWrap");
+  const txt = document.getElementById("animProgressText");
+  const fill = document.getElementById("animProgressFill");
+  wrap.classList.add("show");
+
+  let okCount = 0;
+  let failCount = 0;
+  try {
+    for (let i = 0; i < targets.length; i++) {
+      if (state.batchCancel) break;
+      const card = targets[i];
+      const prefix = `[${i + 1}/${targets.length}] ${card.name || card.id}：`;
+      try {
+        if (isGif) {
+          const gifBlob = await captureAndEncodeGif(card, isTrio, cfg, transparent, (subPct, subMsg) => {
+            const overall = Math.round(((i + subPct / 100) / targets.length) * 100);
+            fill.style.width = overall + "%";
+            txt.textContent = prefix + subMsg;
+          });
+          await saveGifBlobToDisk(card, isTrio, gifBlob);
+        } else {
+          fill.style.width = Math.round(((i + 0.3) / targets.length) * 100) + "%";
+          txt.textContent = prefix + "渲染高清 PNG...";
+          const r = await fetch("/api/render", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ card, trio: isTrio, save: true, scale: 2.0 })
+          });
+          if (!r.ok) throw new Error("PNG 渲染失败");
+          await r.arrayBuffer();
+        }
+        okCount++;
+      } catch (e) {
+        failCount++;
+        console.error("Batch export failed for", card.name, e);
+      }
+      fill.style.width = Math.round(((i + 1) / targets.length) * 100) + "%";
+    }
+
+    const stoppedTxt = state.batchCancel ? "（已手动中止）" : "";
+    const msg = `批量导出完成${stoppedTxt}：成功 ${okCount} 张` + (failCount > 0 ? `，失败 ${failCount} 张` : "");
+    showToast(msg, failCount > 0 ? "warn" : "ok", "打开导出目录", () => openFolder("exports"));
+  } finally {
+    state.busyAnim = false;
+    state.batchCancel = false;
+    document.getElementById("btnBatchExport").disabled = false;
+    document.getElementById("btnBatchStop").style.display = "none";
+    setTimeout(() => wrap.classList.remove("show"), 900);
+  }
+}
+
+// ========== 纯 JS 高速 GIF89a 动效编码器（全局中位切分调色板 + 平坦 TypedArray LZW） ==========
+class ByteWriter {
+  constructor(initialCap) {
+    this.buf = new Uint8Array(initialCap || 65536);
+    this.len = 0;
+  }
+  ensure(extra) {
+    if (this.len + extra <= this.buf.length) return;
+    let cap = this.buf.length;
+    while (cap < this.len + extra) cap <<= 1;
+    const next = new Uint8Array(cap);
+    next.set(this.buf.subarray(0, this.len));
+    this.buf = next;
+  }
+  push(b) {
+    if (this.len >= this.buf.length) this.ensure(1);
+    this.buf[this.len++] = b;
+  }
+  push16(v) {
+    this.ensure(2);
+    this.buf[this.len++] = v & 0xFF;
+    this.buf[this.len++] = (v >> 8) & 0xFF;
+  }
+  pushStr(s) {
+    this.ensure(s.length);
+    for (let i = 0; i < s.length; i++) this.buf[this.len++] = s.charCodeAt(i);
+  }
+  pushBytes(src, count) {
+    this.ensure(count);
+    this.buf.set(src.subarray(0, count), this.len);
+    this.len += count;
+  }
+  toUint8Array() {
+    return this.buf.slice(0, this.len);
+  }
+}
+
+function encodeGif89a(frames, width, height, delayCs, transparent) {
+  const maxColors = transparent ? 255 : 256;
+  const palette = buildMedianCutPalette(frames, width, height, maxColors, transparent);
+  const transIndex = transparent ? 255 : -1;
+
+  // 15-bit RGB 查表缓存，跨全部帧共享
+  const lut = new Int16Array(32768);
+  lut.fill(-1);
+  function nearestColor(r, g, b) {
+    const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    let idx = lut[key];
+    if (idx >= 0) return idx;
+    let best = 0, bestDist = 1e9;
+    for (let i = 0; i < maxColors; i++) {
+      const i3 = i * 3;
+      const dr = r - palette[i3];
+      const dg = g - palette[i3 + 1];
+      const db = b - palette[i3 + 2];
+      const d = dr * dr + dg * dg + db * db;
+      if (d < bestDist) { bestDist = d; best = i; if (d === 0) break; }
+    }
+    lut[key] = best;
+    return best;
+  }
+
+  const out = new ByteWriter(Math.max(131072, width * height * frames.length >> 2));
+  out.pushStr("GIF89a");
+  out.push16(width); out.push16(height);
+  out.push(0xF7); out.push(0); out.push(0); // Global Color Table 256 entries
+
+  out.pushBytes(palette, 256 * 3);
+
+  // NETSCAPE2.0 Infinite Loop Application Extension
+  out.push(0x21); out.push(0xFF); out.push(0x0B);
+  out.pushStr("NETSCAPE2.0");
+  out.push(0x03); out.push(0x01); out.push(0x00); out.push(0x00); out.push(0x00);
+
+  const pixelCount = width * height;
+  const indexed = new Uint8Array(pixelCount);
+
+  // 复用 LZW 平坦哈希表，零 GC 分配
+  const lzwState = {
+    keys: new Int32Array(8192),
+    vals: new Int16Array(8192),
+    stamps: new Uint32Array(8192),
+    block: new Uint8Array(256),
+    stamp: 1
+  };
+
+  for (let f = 0; f < frames.length; f++) {
+    const rgba = frames[f];
+    if (transparent) {
+      for (let p = 0, off = 0; p < pixelCount; p++, off += 4) {
+        indexed[p] = rgba[off + 3] < 96 ? transIndex : nearestColor(rgba[off], rgba[off + 1], rgba[off + 2]);
+      }
+    } else {
+      for (let p = 0, off = 0; p < pixelCount; p++, off += 4) {
+        indexed[p] = nearestColor(rgba[off], rgba[off + 1], rgba[off + 2]);
+      }
+    }
+
+    const disposal = transparent ? 2 : 1;
+    const packed = (disposal << 2) | (transparent ? 1 : 0);
+    out.push(0x21); out.push(0xF9); out.push(0x04); out.push(packed);
+    out.push16(delayCs);
+    out.push(transparent ? transIndex : 0); out.push(0x00);
+
+    out.push(0x2C);
+    out.push16(0); out.push16(0); out.push16(width); out.push16(height);
+    out.push(0x00);
+
+    out.push(8);
+    lzwEncodeToSubBlocks(indexed, 8, out, lzwState);
+    out.push(0x00);
+  }
+
+  out.push(0x3B);
+  return out.toUint8Array();
+}
+
+function buildMedianCutPalette(frames, width, height, maxColors, transparent) {
+  const samples = [];
+  const step = Math.max(1, Math.floor((frames.length * width * height) / 20000));
+  let counter = 0;
+  for (let f = 0; f < frames.length; f++) {
+    const rgba = frames[f];
+    for (let i = 0; i < rgba.length; i += 4) {
+      if (counter++ % step !== 0) continue;
+      if (transparent && rgba[i + 3] < 96) continue;
+      samples.push((rgba[i] << 16) | (rgba[i + 1] << 8) | rgba[i + 2]);
+    }
+  }
+  const palette = new Uint8Array(256 * 3);
+  if (samples.length === 0) return palette;
+
+  const boxes = [samples];
+  while (boxes.length < maxColors) {
+    let bestIdx = -1, bestRange = -1, bestChan = 0;
+    for (let b = 0; b < boxes.length; b++) {
+      const arr = boxes[b];
+      if (arr.length < 2) continue;
+      let rMin = 255, rMax = 0, gMin = 255, gMax = 0, bMin = 255, bMax = 0;
+      for (let i = 0; i < arr.length; i++) {
+        const c = arr[i];
+        const r = (c >> 16) & 255, g = (c >> 8) & 255, bl = c & 255;
+        if (r < rMin) rMin = r; if (r > rMax) rMax = r;
+        if (g < gMin) gMin = g; if (g > gMax) gMax = g;
+        if (bl < bMin) bMin = bl; if (bl > bMax) bMax = bl;
+      }
+      const rr = rMax - rMin, gr = gMax - gMin, br = bMax - bMin;
+      const m = Math.max(rr, gr, br);
+      if (m > bestRange) {
+        bestRange = m; bestIdx = b;
+        bestChan = m === rr ? 16 : (m === gr ? 8 : 0);
+      }
+    }
+    if (bestIdx < 0 || bestRange === 0) break;
+    const target = boxes[bestIdx];
+    target.sort((a, b) => ((a >> bestChan) & 255) - ((b >> bestChan) & 255));
+    const mid = target.length >> 1;
+    boxes.splice(bestIdx, 1, target.slice(0, mid), target.slice(mid));
+  }
+
+  for (let i = 0; i < boxes.length && i < maxColors; i++) {
+    const arr = boxes[i];
+    let sr = 0, sg = 0, sb = 0;
+    for (let j = 0; j < arr.length; j++) {
+      sr += (arr[j] >> 16) & 255;
+      sg += (arr[j] >> 8) & 255;
+      sb += arr[j] & 255;
+    }
+    const n = arr.length || 1;
+    palette[i * 3] = Math.round(sr / n);
+    palette[i * 3 + 1] = Math.round(sg / n);
+    palette[i * 3 + 2] = Math.round(sb / n);
+  }
+  return palette;
+}
+
+function lzwEncodeToSubBlocks(indexed, minCodeSize, out, st) {
+  const clearCode = 1 << minCodeSize;
+  const eoiCode = clearCode + 1;
+  let codeSize = minCodeSize + 1;
+  let nextCode = eoiCode + 1;
+
+  const keys = st.keys;
+  const vals = st.vals;
+  const stamps = st.stamps;
+  const block = st.block;
+  let stamp = ++st.stamp;
+  if (stamp >= 0x7FFFFFF0) { stamps.fill(0); stamp = st.stamp = 1; }
+
+  let bitBuf = 0, bitCount = 0, blockLen = 0;
+
+  function flushBlock() {
+    if (blockLen === 0) return;
+    out.push(blockLen);
+    out.pushBytes(block, blockLen);
+    blockLen = 0;
+  }
+
+  function emit(code) {
+    bitBuf |= (code << bitCount);
+    bitCount += codeSize;
+    while (bitCount >= 8) {
+      block[blockLen++] = bitBuf & 0xFF;
+      bitBuf >>= 8;
+      bitCount -= 8;
+      if (blockLen === 255) flushBlock();
+    }
+  }
+
+  emit(clearCode);
+  let prefix = indexed[0];
+  const n = indexed.length;
+  for (let i = 1; i < n; i++) {
+    const k = indexed[i];
+    const key = (prefix << 8) | k;
+    let slot = ((prefix * 31337) ^ (k * 257)) & 8191;
+    let found = -1;
+    while (stamps[slot] === stamp) {
+      if (keys[slot] === key) { found = vals[slot]; break; }
+      slot = (slot + 1) & 8191;
+    }
+    if (found >= 0) {
+      prefix = found;
+    } else {
+      emit(prefix);
+      if (nextCode < 4096) {
+        keys[slot] = key;
+        vals[slot] = nextCode++;
+        stamps[slot] = stamp;
+        if (nextCode > (1 << codeSize) && codeSize < 12) codeSize++;
+      } else {
+        emit(clearCode);
+        stamp = ++st.stamp;
+        if (stamp >= 0x7FFFFFF0) { stamps.fill(0); stamp = st.stamp = 1; }
+        codeSize = minCodeSize + 1;
+        nextCode = eoiCode + 1;
+      }
+      prefix = k;
+    }
+  }
+  emit(prefix);
+  emit(eoiCode);
+  if (bitCount > 0) block[blockLen++] = bitBuf & 0xFF;
+  flushBlock();
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+function escapeHtml(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+init();
+</script>
+</body>
+</html>
