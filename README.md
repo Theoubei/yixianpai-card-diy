@@ -1,48 +1,70 @@
-# 弈仙牌 Mod 开发 SDK
+# 弈仙牌 · 卡牌 DIY 工作台 (`com.cuanbei.carddiy`)
 
-给弈仙牌（Steam 版）写 mod 的起步仓库。**Fork 它，照着走,你就能开发自己的 mod。**
+> 基于 [Airexplosion/yixianpai-mod-sdk](https://github.com/Airexplosion/yixianpai-mod-sdk) 开发的《弈仙牌》可视化卡牌 DIY 桌面工作台 Mod。  
+> 脱离游戏小窗束缚，在独立桌面窗口中编辑、实时预览游戏原生真机卡面，并一键导出高清 PNG 与动效 GIF。
 
-```bash
-git clone https://github.com/<你的用户名>/yixianpai-mod-sdk.git
-cd yixianpai-mod-sdk
-dotnet build examples/roundnote/RoundNote.csproj -c Release   # 零配置，先跑通
-dotnet test  examples/roundnote/tests/RoundNote.Tests.csproj
+---
+
+## ✨ 核心特性
+
+- **🖥️ 独立桌面工作台（不占游戏画面）**
+  - 游戏内按 **`F9`**（或点击右上角极简入口按钮）即可唤起独立桌面工作台（优先以 Edge `--app=` 独立窗口启动，无 Edge 时自动回退默认浏览器），支持自由缩放、拖动及副屏使用。
+  - Mod 仅监听本机回环地址 `127.0.0.1`（端口 `28491–28510`），游戏端通过离屏原生 `CardItem` 预制体完成真机渲染，正常游玩零闪烁。
+- **🎨 原生 5 档品质流光 & 高等级动效皮肤**
+  - 完整对齐官方材质语义：**普通 / 能品 / 逸品 / 仙品 / 异画**，并按 1/2/3 星级自动匹配对应边框遮罩。
+  - 支持原版 **Spine 前后层动态立绘**与**超凡（5xxx 破框）/ 至臻（6xxx 全画幅）**特殊卡面布局的实时预览与 GIF 导出，兼容自定义卡名、分星级消耗与流光叠加。
+- **⭐ 分星级独立配置**
+  - 支持 1 / 2 / 3 级独立编辑**效果描述、灵气消耗与生命消耗**，支持一键同步三档，导入原版卡牌模板时自动拉取各星级官方数值。
+- **🔍 原版卡牌瞬时模糊检索 & 纯净立绘提取**
+  - 输入卡名关键词、门派或卡牌 ID 实时检索全量原版卡牌，支持切换原版皮肤、**「套用立绘」**、**「导入三档模板」**，以及**「保存纯净原版立绘 PNG」**（剥离卡框与文字，方便二创）。
+- **🖼️ 本地自定义立绘导入 & 60 FPS 自由裁剪**
+  - 支持点击弹出 Windows 原生文件管理器选图或直接拖拽进窗口（支持 PNG / JPG / WebP / BMP），自动转为无损 PNG 托管至 `CardDiy/Images/`。
+  - 立绘区支持左键拖拽平移、滚轮缩放及滑块微调。
+- **✍️ 官方词条配色 & 输入法友好**
+  - 对齐游戏 `ConfigExtension` 词条与数值配色，支持 `[消耗]`、`[持续]`、`[击伤]`、`[再次行动]`、`[成长]`、`{攻:5}` 以及 **`[加粗]`** 快捷词条。
+  - 拼音输入法组合输入不截断：卡库与导出文件名保留完整卡名（最多 32 字），仅在卡面竖排渲染时自动截取前 6 字。
+- **🎬 一键直出 GIF / 批量导出队列 / 同名防覆盖**
+  - 支持单卡与 1–3 级三连高清 PNG、动效 GIF 导出（提供「流畅 18帧·12fps」与「高清 30帧·15fps」两档，可选深色墨玉底或透明底）。
+  - 支持左侧卡库多选并加入批量导出队列；所有 PNG / GIF / 立绘 / JSON 导出均自动附带品质后缀与 `_2`、`_3` 防覆盖编号，并提供一键打开导出文件夹按钮。
+
+---
+
+## 📦 安装与使用
+
+### 玩家安装
+1. 前往 [Releases](../../releases) 下载最新的 `com.cuanbei.carddiy-0.4.1.zip`。
+2. 打开 **弈仙牌 MOD 管理器（YxModManager）**，导入该 `.zip` 并启用。
+3. 启动游戏后，按 **`F9`** 或点击游戏右上角入口按钮即可打开 DIY 工作台。
+
+### 常用目录说明
+所有数据均保存在 Mod 运行目录的 `CardDiy/` 下（可在工作台内一键打开）：
+- `CardDiy/Images/`：自动托管的本地自定义立绘 PNG
+- `CardDiy/Exports/`：导出的单卡 / 三连 PNG 与动效 GIF
+- `CardDiy/Exports/Art/`：提取的纯净原版立绘 PNG
+
+---
+
+## 🛠️ 从源码构建（开发者）
+
+### 环境要求
+- [.NET 8 SDK](https://dotnet.microsoft.com/)（用于编译 `net40` 目标程序集与运行测试）
+- Python 3（用于构建时将 `studio/index.html` 嵌入 `StudioHtmlAsset.cs`）
+- 本地 Steam 版《弈仙牌》（用于生成游戏引用库 `refs/`）
+
+### 构建、校验与打包步骤
+```powershell
+# 1. 在 SDK 根目录生成游戏引用库 refs/（仅首次或游戏更新后需要）
+.\tools\yx-patch.exe refs --game "你的弈仙牌安装目录" --out refs
+
+# 2. 一键嵌入前端页面、编译、ILRuntime 校验、运行单元测试并打包 zip
+powershell -ExecutionPolicy Bypass -File .\card-diy\build.ps1 -Pack
 ```
 
-编过、测试绿，就可以复制 `my-mod/` 开始写自己的了。完整上手见 **[docs/getting-started.md](docs/getting-started.md)**。
+打包产物位于：`card-diy/dist/com.cuanbei.carddiy-0.4.1.zip`
 
-## 里面有什么
+---
 
-| 目录 | 是什么 |
-|---|---|
-| `my-mod/` | **起步模板**——复制改名就能写。纯 Core，零配置即编，带测试。 |
-| `examples/roundnote/` | 教学示例：演示「纯 Core / `#if YX_GAME` 分层」，核心逻辑零配置即编、有测试；有 `refs/` 再点亮面板。 |
-| `examples/hello/` | 全功能巡览：Toast、GameAPI、Hook、配置、热键、RPC 一网打尽。**需要先生成 `refs/`**。 |
-| `sdk/` | SDK DLL（`Yx.ModSdk.Core` / `Yx.ModSdk` / `Yx.ModSdk.Testing`），已随仓库带好。 |
-| `tools/` | `yx-patch`——生成 refs、代码校验、打包。 |
-| `docs/` | 开发文档（上手、两层模型、API、Hook、manifest、ILRuntime 铁律、测试）。 |
+## 📄 开源与版权说明
 
-## 前置
-
-- **.NET 8 SDK**（`dotnet` 命令能用即可）。
-- 想写碰游戏的功能：一份你自己安装的弈仙牌，用来生成 `refs/`（见下）。
-- 实机测试：弈仙牌 MOD 管理器。
-
-## 关于 refs/（重要）
-
-碰游戏的代码要引用游戏 / Unity 的 DLL。**这些是厂商版权，本仓库不包含、你也永远不要提交**（`.gitignore` 已挡住 `refs/`）。你从**自己安装的游戏**里生成：
-
-```bash
-tools/yx-patch refs --game "<你的弈仙牌安装目录>" --out refs
-```
-
-没有 `refs/` 时，一切照常按「纯 Core」构建——不碰游戏的逻辑、测试都能跑，只是 `#if YX_GAME` 里的代码不编进去。有了 `refs/`，同一条 build 命令自动带上游戏能力。原理见 [docs/two-layer-model.md](docs/two-layer-model.md)。
-
-## 许可
-
-本仓库自带的内容（SDK、示例、模板、文档、工具）按 [MIT](LICENSE) 授权。
-游戏 / Unity / 你生成的 `refs/` 不在此列，属各自厂商版权。
-
-## 旧版预测UI组件
-
-窗框、布局、马牌展示、赔率文字和下注控件已独立整理为SDK附加组件。使用[Classic UI说明](docs/classic-prediction-ui.md)及[可编译示例](examples/classic-prediction)，不包含游戏资源或业务计算。
+- 本项目基于 [Airexplosion/yixianpai-mod-sdk](https://github.com/Airexplosion/yixianpai-mod-sdk) 构建。
+- **版权提示**：`refs/` 目录下的游戏与 Unity 程序集归原厂商所有，请勿将其提交至仓库或随 Mod 二次分发。
