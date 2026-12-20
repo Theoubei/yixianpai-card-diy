@@ -15,17 +15,17 @@ using Yx.ModSdk.Unity;
 namespace CardDiy.Game
 {
     /// <summary>
-    /// 通用高保真卡牌视图组件（用于单卡预览、1/2/3 级三连图鉴、离屏 PNG 与流光/动效 GIF 导出）：
-    ///   - 优先实例化游戏原生 "CardItem" Addressables 预制体，禁用其战斗交互组件，
-    ///     并在其 Icon 图层插入 RectMask2D 裁剪视口，以支持自定义 PNG 自由缩放和平移；
-    ///   - 正确映射 5 档官方品质流光（按卡牌实际 1/2/3 星自动匹配边框遮罩，修复逸品发白并新增仙品与异画）；
-    ///   - 支持高等级原版动效皮肤：Spine 前后层动态立绘（BackAnimRoot/FrontAnimRoot）与超凡(5xxx)/至臻(6xxx) 破框/全画幅布局（CardSkinFaceLayout）；
-    ///   - 支持各星级独立灵气消耗与生命消耗显示，卡面竖排名称自动截取前 6 字。
+    /// 通用高保真卡牌视图组件（单卡预览、1/2/3 级三连、离屏 PNG 与动效 GIF 采集）：
+    ///   - 实例化游戏原生 "CardItem" 预制体（普通/梦境/两卡融合）；
+    ///   - 原生 MixedCardFaceRoot 支持任意自定义斜切角度(-90°..90°)与位置(-50%..50%)，同时自动反旋抵消遮罩倾角，确保双槽立绘始终与最终卡面保持垂直；
+    ///   - 完整支持梦境卡（DreamCardUI + 隐藏门派底纹 + 立绘镜像）、5 档流光、Spine 动态皮肤与超凡/至臻特殊卡面。
     /// </summary>
     public sealed class DiyCardView
     {
         public const float FallbackBaseWidth = 220f;
         public const float FallbackBaseHeight = 326f;
+        const float FusionMaskWidth = 320f;
+        const float FusionMaskHeight = 640f;
 
         readonly ModContext _ctx;
         readonly float _targetWidth;
@@ -36,7 +36,6 @@ namespace CardDiy.Game
         GameObject _nativeInstance;
         bool _usingNative;
 
-        // 公共视觉层引用（原生普通卡面或兜底模式）
         GameObject _cardFaceObj;
         Image _sectBg;
         Image _levelFrame;
@@ -44,6 +43,8 @@ namespace CardDiy.Game
         Image _artImage;
         RectTransform _artViewportRect;
         RectTransform _artImageRect;
+        Vector2 _artBasePos = Vector2.zero;
+        Vector3 _artBaseScale = Vector3.one;
         TextMeshProUGUI _nameLabel;
         TextMeshProUGUI _descLabel;
         GameObject _animaObj;
@@ -52,16 +53,44 @@ namespace CardDiy.Game
         TextMeshProUGUI _hpLabel;
         GameObject _artHintObj;
 
+        // 原生两卡融合节点（MixedCardFaceRoot -> LeftCardFaceRoot/LeftCardFace, RightCardFaceRoot/RightCardFace, Line）
+        GameObject _mixedCardFaceRoot;
+        RectTransform _mixedCardFaceRect;
+        RectTransform _leftRootRect;
+        RectTransform _rightRootRect;
+        RectTransform _mixedLineRect;
+        Image _leftCardFace;
+        Image _rightCardFace;
+        RectTransform _leftFaceRect;
+        RectTransform _rightFaceRect;
+        Vector3 _leftFaceBaseScale = Vector3.one;
+        Vector3 _rightFaceBaseScale = Vector3.one;
+        string _activeLeftSpineKey = "";
+        string _activeRightSpineKey = "";
+        bool _fusionActive;
+
         // 原生高等级动效皮肤节点（Spine 动态立绘 & 超凡/至臻 CardSkinFaceLayout）
         Transform _backAnimRoot;
         Transform _frontAnimRoot;
+        Vector2 _backAnimBasePos = Vector2.zero;
+        Vector3 _backAnimBaseScale = Vector3.one;
+        Vector2 _frontAnimBasePos = Vector2.zero;
+        Vector3 _frontAnimBaseScale = Vector3.one;
         string _activeSpineKey = "";
 
         Transform _specialFaceRoot;
         CardSkinFaceLayout _specialFaceLayout;
         string _activeSpecialFaceKey = "";
 
-        // 兜底模式专属：境界圆点与边框色
+        // 异步贴图加载追踪（避免切换/对调瞬间误截旧帧）
+        bool _expectMainArtSprite;
+        bool _expectLeftArtSprite;
+        bool _expectRightArtSprite;
+        string _lastFrameKey = "";
+        string _lastMainArtKey = "";
+        string _lastLeftArtKey = "";
+        string _lastRightArtKey = "";
+
         Image _fallbackRealmBackdrop;
         readonly Image[] _fallbackDots = new Image[6];
 
@@ -74,21 +103,24 @@ namespace CardDiy.Game
             _targetHeight = targetHeight;
         }
 
-        public GameObject RootObject { get { return _outerRoot; } }
-        public RectTransform RootRect { get { return _outerRect; } }
-        public RectTransform ArtViewportRect { get { return _artViewportRect; } }
         public bool IsUsingNativePrefab { get { return _usingNative; } }
-        public bool HasDynamicSkinActive { get { return _specialFaceLayout != null || _activeSpineKey.Length > 0; } }
+        public bool HasDynamicSkinActive
+        {
+            get
+            {
+                return _specialFaceLayout != null
+                    || _activeSpineKey.Length > 0
+                    || _activeLeftSpineKey.Length > 0
+                    || _activeRightSpineKey.Length > 0;
+            }
+        }
 
         public void Build(Transform parent, string name, Vector2 topLeftPos)
         {
             _outerRoot = DiyTheme.CreateTopLeftChild(parent, name, topLeftPos.x, topLeftPos.y, _targetWidth, _targetHeight);
             _outerRect = _outerRoot.GetComponent<RectTransform>();
-
             if (!TryBuildNativeCard(_outerRoot.transform))
-            {
                 BuildFallbackCard(_outerRoot.transform);
-            }
         }
 
         public void Render(DiyCard card, int starLevel, CustomArtLoader artLoader, out string artWarning)
@@ -98,6 +130,9 @@ namespace CardDiy.Game
 
             CancelPendingLoads();
             _cts = new CancellationTokenSource();
+            _expectMainArtSprite = false;
+            _expectLeftArtSprite = false;
+            _expectRightArtSprite = false;
 
             int star = starLevel < 1 ? 1 : (starLevel > 3 ? 3 : starLevel);
             string displayName = card.GetDisplayName();
@@ -106,41 +141,36 @@ namespace CardDiy.Game
             int animaCost = card.GetAnimaCostForStar(star);
             int hpCost = card.GetHpCostForStar(star);
 
-            // 1. 优先尝试加载本地自定义 PNG 立绘
+            // 1. 尝试加载主槽 / 融合左图 A 本地自定义 PNG
             Sprite customSprite = null;
             bool hasCustom = false;
             if (!string.IsNullOrEmpty(card.ArtImagePath) && artLoader != null)
             {
                 string err;
                 if (artLoader.TryLoadSprite(card.ArtImagePath, out customSprite, out err))
-                {
                     hasCustom = true;
-                }
                 else
-                {
                     artWarning = err;
-                }
             }
 
-            // 2. 若未用本地自定义图且指定了高等级原版皮肤，检查是否为超凡(5xxx)/至臻(6xxx)特殊卡面布局
-            int resolvedBaseId = 0;
-            if (!hasCustom && _usingNative && card.ArtCardId > 0)
+            // 2. 普通单卡且未做变换/自定义图时，检查超凡(5xxx)/至臻(6xxx) 特殊卡面布局
+            bool hasCustomTransform = card.ArtFlipX || card.ArtFlipY
+                || Mathf.Abs(card.ArtRotation) > 0.01f
+                || Mathf.Abs(card.ArtScale - 1.0f) > 0.005f
+                || Mathf.Abs(card.ArtOffsetX) > 0.5f
+                || Mathf.Abs(card.ArtOffsetY) > 0.5f;
+
+            if (!hasCustom && !card.IsDream && !card.FusionEnabled && !hasCustomTransform && _usingNative && card.ArtCardId > 0 && card.ArtSkinId > 0)
             {
-                resolvedBaseId = ResolveBaseCardId(card.ArtCardId);
-                if (card.ArtSkinId > 0 && TryRenderSpecialFaceLayout(card, resolvedBaseId, star, displayName, formattedDesc, animaCost, hpCost))
-                {
+                if (TryRenderSpecialFaceLayout(card, ResolveBaseCardId(card.ArtCardId), star, displayName, formattedDesc, animaCost, hpCost))
                     return;
-                }
             }
 
-            // 不是特殊卡面布局：确保清除旧的特殊卡面，恢复默认 CardFace
             ClearSpecialFaceLayout();
 
-            // 3. 普通/Spine 卡面的名称、描述、分星级灵气与耗血
+            // 3. 卡名、描述、分星级灵气与耗血
             if (_nameLabel != null)
-            {
                 _nameLabel.text = _usingNative ? displayName : ToVerticalText(displayName);
-            }
             if (_descLabel != null)
             {
                 _descLabel.richText = true;
@@ -152,29 +182,66 @@ namespace CardDiy.Game
             // 4. 兜底模式的境界底色与圆点
             if (!_usingNative)
             {
-                if (_fallbackRealmBackdrop != null)
-                    _fallbackRealmBackdrop.color = GetRealmTint(card.Realm);
+                if (_fallbackRealmBackdrop != null) _fallbackRealmBackdrop.color = GetRealmTint(card.Realm);
                 int dots = (int)card.Realm;
                 for (int i = 0; i < _fallbackDots.Length; i++)
                 {
-                    if (_fallbackDots[i] != null)
-                        _fallbackDots[i].gameObject.SetActive(i < dots);
+                    if (_fallbackDots[i] != null) _fallbackDots[i].gameObject.SetActive(i < dots);
                 }
             }
 
-            // 5. 加载原生门派卡底 + 0/1/2 境界卡框 + 5 档官方流光材质（按实际 star 匹配边框遮罩）
+            // 5. 原生门派/副职卡底（梦境卡隐藏）+ 境界/梦境卡框 + 5 档官方流光材质
+            string frameKey = NativeCardArtBridge.GetFrameSpritePath(card, star);
+            if (!string.Equals(_lastFrameKey, frameKey, StringComparison.Ordinal) && _levelFrame != null)
+            {
+                _levelFrame.sprite = null;
+                _lastFrameKey = frameKey;
+            }
             NativeCardArtBridge.LoadFrameAndBottomSprites(_ctx, card, star, _sectBg, _levelFrame, _cts.Token);
             ApplySkinQualityMaterials(card, star, _levelFrame, _faceFlashImage);
 
-            // 6. 立绘层：自定义 PNG > 原版 Spine 动态立绘 > 原版静态立绘
+            // 6. 两卡融合模式（原生 MixedCardFaceRoot，支持自定义斜切角度与位置）
+            if (card.FusionEnabled && _usingNative && _mixedCardFaceRoot != null && _leftCardFace != null && _rightCardFace != null)
+            {
+                ClearSpineAnimations();
+                _fusionActive = true;
+                if (_artViewportRect != null) _artViewportRect.gameObject.SetActive(false);
+                _mixedCardFaceRoot.SetActive(true);
+
+                RenderFusionHalf(_leftCardFace, card.ArtCardId, card.ArtSkinId, customSprite, hasCustom, ref _activeLeftSpineKey, ref _lastLeftArtKey, out _expectLeftArtSprite);
+
+                Sprite customSpriteB = null;
+                bool hasCustomB = false;
+                if (!string.IsNullOrEmpty(card.ArtBImagePath) && artLoader != null)
+                {
+                    string errB;
+                    if (artLoader.TryLoadSprite(card.ArtBImagePath, out customSpriteB, out errB))
+                        hasCustomB = true;
+                    else if (string.IsNullOrEmpty(artWarning))
+                        artWarning = "右图 B：" + errB;
+                }
+                RenderFusionHalf(_rightCardFace, card.ArtBCardId, card.ArtBSkinId, customSpriteB, hasCustomB, ref _activeRightSpineKey, ref _lastRightArtKey, out _expectRightArtSprite);
+
+                if (_artHintObj != null) _artHintObj.SetActive(false);
+                ApplyArtTransformOnly(card);
+                return;
+            }
+
+            // 7. 单卡立绘层：自定义 PNG > 原版 Spine 动态立绘 > 原版静态立绘
+            ClearFusionArt();
+            if (_artViewportRect != null) _artViewportRect.gameObject.SetActive(true);
+
             if (hasCustom)
             {
                 ClearSpineAnimations();
+                _lastMainArtKey = "";
                 _artImage.sprite = customSprite;
                 _artImage.color = Color.white;
             }
-            else if (_usingNative && resolvedBaseId > 0 && card.ArtSkinId > 0 && TryRenderSpineSkinArt(resolvedBaseId, card.ArtSkinId))
+            else if (_usingNative && card.ArtCardId > 0 && card.ArtSkinId > 0
+                && TryRenderSpineSkinArt(ResolveBaseCardId(card.ArtCardId), card.ArtSkinId))
             {
+                _lastMainArtKey = "";
                 _artImage.sprite = null;
                 _artImage.color = new Color(1f, 1f, 1f, 0f);
             }
@@ -183,18 +250,24 @@ namespace CardDiy.Game
                 ClearSpineAnimations();
                 if (card.ArtCardId > 0)
                 {
+                    string artKey = BuildOfficialArtKey(card.ArtCardId, card.ArtSkinId);
+                    if (!string.Equals(_lastMainArtKey, artKey, StringComparison.Ordinal))
+                    {
+                        _artImage.sprite = null;
+                        _lastMainArtKey = artKey;
+                    }
+                    _expectMainArtSprite = true;
                     NativeCardArtBridge.LoadOfficialCardArt(_ctx, card.ArtCardId, card.ArtSkinId, _artImage, _cts.Token);
                 }
                 else
                 {
+                    _lastMainArtKey = "";
                     _artImage.sprite = null;
                     _artImage.color = new Color(0.10f, 0.12f, 0.15f, 0.65f);
                 }
             }
 
-            if (_artHintObj != null)
-                _artHintObj.SetActive(!hasCustom && card.ArtCardId <= 0);
-
+            if (_artHintObj != null) _artHintObj.SetActive(!hasCustom && card.ArtCardId <= 0);
             ApplyArtTransformOnly(card);
         }
 
@@ -205,29 +278,22 @@ namespace CardDiy.Game
                 if (_specialFaceLayout.levelBackground != null
                     && _specialFaceLayout.levelBackground.enabled
                     && _specialFaceLayout.levelBackground.sprite == null)
-                {
                     return false;
-                }
                 return true;
             }
-
             if (_levelFrame == null || _levelFrame.sprite == null) return false;
-            if (_activeSpineKey.Length > 0) return true;
-            if (card != null && string.IsNullOrEmpty(card.ArtImagePath) && card.ArtCardId > 0)
+            if (_fusionActive)
             {
-                if (_artImage == null || _artImage.sprite == null) return false;
+                if (_expectLeftArtSprite && (_leftCardFace == null || _leftCardFace.sprite == null)) return false;
+                if (_expectRightArtSprite && (_rightCardFace == null || _rightCardFace.sprite == null)) return false;
+                return true;
             }
+            if (_activeSpineKey.Length > 0) return true;
+            if (_expectMainArtSprite && (_artImage == null || _artImage.sprite == null)) return false;
             return true;
         }
 
-        bool TryRenderSpecialFaceLayout(
-            DiyCard card,
-            int baseId,
-            int star,
-            string displayName,
-            string formattedDesc,
-            int animaCost,
-            int hpCost)
+        bool TryRenderSpecialFaceLayout(DiyCard card, int baseId, int star, string displayName, string formattedDesc, int animaCost, int hpCost)
         {
             try
             {
@@ -245,30 +311,25 @@ namespace CardDiy.Game
                 if (_specialFaceLayout == null || !string.Equals(_activeSpecialFaceKey, key, StringComparison.Ordinal))
                 {
                     ClearSpecialFaceLayout();
-                    if (!BuildSpecialFaceInstance(faceAddr, bgLayer, fgLayer))
-                        return false;
+                    if (!BuildSpecialFaceInstance(faceAddr, bgLayer, fgLayer)) return false;
                     _activeSpecialFaceKey = key;
                 }
 
                 if (_cardFaceObj != null) _cardFaceObj.SetActive(false);
                 if (_specialFaceRoot != null) _specialFaceRoot.gameObject.SetActive(true);
 
-                // 写入 DIY 卡名、描述、各星级灵气与血耗
-                // 对齐原版 CardItem.ApplyCardFace：超凡/至臻特殊卡面中 NameLabel 与 NameLabel_EN 共用标题栏父节点，
-                // 必须保持其父节点为激活态、仅关闭 NameLabel_EN 自身，否则会连带隐藏卡名。
+                // NameLabel 与 NameLabel_EN 共用标题栏父节点，必须保持父节点激活、仅隐藏 NameLabel_EN
                 if (_specialFaceLayout.englishNameLabel != null)
                 {
                     Transform enParent = _specialFaceLayout.englishNameLabel.transform.parent;
-                    if (enParent != null)
-                        enParent.gameObject.SetActive(true);
+                    if (enParent != null) enParent.gameObject.SetActive(true);
                     _specialFaceLayout.englishNameLabel.gameObject.SetActive(false);
                     _specialFaceLayout.englishNameLabel.text = displayName;
                 }
                 if (_specialFaceLayout.nameLabel != null)
                 {
                     Transform nameParent = _specialFaceLayout.nameLabel.transform.parent;
-                    if (nameParent != null)
-                        nameParent.gameObject.SetActive(true);
+                    if (nameParent != null) nameParent.gameObject.SetActive(true);
                     _specialFaceLayout.nameLabel.gameObject.SetActive(true);
                     _specialFaceLayout.nameLabel.enabled = true;
                     _specialFaceLayout.nameLabel.text = displayName;
@@ -282,10 +343,8 @@ namespace CardDiy.Game
                 SetCostBadgeObj(_specialFaceLayout.anima, animaCost);
                 SetCostBadgeObj(_specialFaceLayout.hpCost, hpCost);
 
-                // 加载破框/全画幅边框与门派底图（对齐原版 CardItem.LoadLevelBG / LoadSectBG）
                 CardConfig conf = NativeCardArtBridge.BuildPreviewCardConfig(card, star);
-                int skinRarity = CardSkinModule.GetCardSkinRarity(skinId);
-                bool isFullArt = skinRarity == 6;
+                bool isFullArt = CardSkinModule.GetCardSkinRarity(skinId) == 6;
                 string specialFrameAddr = CardSkinFaceLayout.GetFrameAddress(conf, isFullArt);
 
                 if (_specialFaceLayout.levelBackground != null)
@@ -314,8 +373,7 @@ namespace CardDiy.Game
                 if (_specialFaceLayout.sectBackground != null)
                 {
                     string bottomAddr = (!isFullArt && string.IsNullOrEmpty(specialFrameAddr))
-                        ? AssetNameUtil.GetCardBottomSpritePath(conf)
-                        : null;
+                        ? AssetNameUtil.GetCardBottomSpritePath(conf) : null;
                     if (!string.IsNullOrEmpty(bottomAddr))
                     {
                         _specialFaceLayout.sectBackground.gameObject.SetActive(true);
@@ -328,7 +386,6 @@ namespace CardDiy.Game
                     }
                 }
 
-                // 挂载用户指定的 5 档流光品质材质
                 ApplySkinQualityMaterials(card, star, _specialFaceLayout.levelBackground, _specialFaceLayout.faceFlash);
                 return true;
             }
@@ -364,25 +421,15 @@ namespace CardDiy.Game
             }
 
             GameObject inst = ProjectUtils.InstantiateAddressablePrefab(faceAddr, _specialFaceRoot);
-            if (inst == null)
-            {
-                ClearSpecialFaceLayout();
-                return false;
-            }
+            if (inst == null) { ClearSpecialFaceLayout(); return false; }
 
             DisableRaycasts(inst);
             ILRComponentBridge bridge = inst.GetComponent<ILRComponentBridge>();
             _specialFaceLayout = bridge != null ? bridge.GetILRObjectInitialized<CardSkinFaceLayout>() : null;
-            if (_specialFaceLayout == null)
-            {
-                ClearSpecialFaceLayout();
-                return false;
-            }
+            if (_specialFaceLayout == null) { ClearSpecialFaceLayout(); return false; }
 
             if (!string.IsNullOrEmpty(bgLayer) || !string.IsNullOrEmpty(fgLayer))
-            {
                 _specialFaceLayout.LoadSpriteLayers(bgLayer, fgLayer, _cts.Token);
-            }
 
             TryPlaySpineIdleRecursive(inst);
             return true;
@@ -415,37 +462,13 @@ namespace CardDiy.Game
                 if (!string.Equals(_activeSpineKey, key, StringComparison.Ordinal))
                 {
                     ClearSpineAnimations();
-                    if (hasBack)
-                    {
-                        GameObject bgGo = ProjectUtils.InstantiateAddressablePrefab(backPath, _backAnimRoot);
-                        if (bgGo != null)
-                        {
-                            DisableRaycasts(bgGo);
-                            TryPlaySpineIdleRecursive(bgGo);
-                        }
-                    }
-                    if (hasFront)
-                    {
-                        GameObject fgGo = ProjectUtils.InstantiateAddressablePrefab(frontPath, _frontAnimRoot);
-                        if (fgGo != null)
-                        {
-                            DisableRaycasts(fgGo);
-                            TryPlaySpineIdleRecursive(fgGo);
-                        }
-                    }
+                    if (hasBack) SpawnSpineUnder(backPath, _backAnimRoot);
+                    if (hasFront) SpawnSpineUnder(frontPath, _frontAnimRoot);
                     _activeSpineKey = key;
                 }
 
-                if (_backAnimRoot != null)
-                {
-                    _backAnimRoot.gameObject.SetActive(hasBack);
-                    _backAnimRoot.localEulerAngles = Vector3.zero;
-                }
-                if (_frontAnimRoot != null)
-                {
-                    _frontAnimRoot.gameObject.SetActive(hasFront);
-                    _frontAnimRoot.localEulerAngles = Vector3.zero;
-                }
+                if (_backAnimRoot != null) { _backAnimRoot.gameObject.SetActive(hasBack); _backAnimRoot.localEulerAngles = Vector3.zero; }
+                if (_frontAnimRoot != null) { _frontAnimRoot.gameObject.SetActive(hasFront); _frontAnimRoot.localEulerAngles = Vector3.zero; }
                 return true;
             }
             catch (Exception ex)
@@ -453,6 +476,16 @@ namespace CardDiy.Game
                 if (_ctx != null) _ctx.Log.Warn("加载 Spine 动态皮肤失败，已回退静态立绘：" + ex.Message);
                 ClearSpineAnimations();
                 return false;
+            }
+        }
+
+        static void SpawnSpineUnder(string path, Transform parent)
+        {
+            GameObject go = ProjectUtils.InstantiateAddressablePrefab(path, parent);
+            if (go != null)
+            {
+                DisableRaycasts(go);
+                TryPlaySpineIdleRecursive(go);
             }
         }
 
@@ -471,10 +504,6 @@ namespace CardDiy.Game
             _activeSpineKey = "";
         }
 
-        /// <summary>
-        /// 尝试对预制体内的 Spine SkeletonGraphic 触发 "Idle" 循环播放（无需强引用 spine-unity.dll）。
-        /// 即使反射不可用，大部分官方预制体自身也已默认勾选 Idle 自动循环。
-        /// </summary>
         static void TryPlaySpineIdleRecursive(GameObject root)
         {
             if (root == null) return;
@@ -492,25 +521,13 @@ namespace CardDiy.Game
                     if (animProp == null) continue;
                     object animState = animProp.GetValue(comp, null);
                     if (animState == null) continue;
-                    Type stateType = animState.GetType();
-                    MethodInfo setAnim = stateType.GetMethod("SetAnimation", new Type[] { typeof(int), typeof(string), typeof(bool) });
-                    if (setAnim != null)
-                    {
-                        setAnim.Invoke(animState, new object[] { 0, "Idle", true });
-                    }
+                    MethodInfo setAnim = animState.GetType().GetMethod("SetAnimation", new Type[] { typeof(int), typeof(string), typeof(bool) });
+                    if (setAnim != null) setAnim.Invoke(animState, new object[] { 0, "Idle", true });
                 }
             }
             catch (Exception) { }
         }
 
-        /// <summary>
-        /// 按官方真实材质语义挂载 5 档流光：
-        ///   - 普通：无流光
-        ///   - 能品：CardFrameFlash_1_{star}（原色边框流光）
-        ///   - 逸品：CardFrameFlash_1_{star} + CardFaceFlash_1（原色边框+全卡流光）
-        ///   - 仙品：CardFrameFlash_1_{star} + CardFaceFlash_1_4（原色边框+强效全卡流光）
-        ///   - 异画：CardFrameFlash_2_{star} + CardFaceFlash_1（水墨银白边框+全卡流光）
-        /// </summary>
         void ApplySkinQualityMaterials(DiyCard card, int star, Image frameImg, Image faceFlashImg)
         {
             if (card == null) return;
@@ -522,39 +539,22 @@ namespace CardDiy.Game
                 if (card.SkinQuality == DiySkinQuality.Normal)
                 {
                     if (frameImg != null) frameImg.material = null;
-                    if (faceFlashImg != null)
-                    {
-                        faceFlashImg.material = null;
-                        faceFlashImg.gameObject.SetActive(false);
-                    }
+                    if (faceFlashImg != null) { faceFlashImg.material = null; faceFlashImg.gameObject.SetActive(false); }
                     return;
                 }
 
-                string framePath = card.SkinQuality == DiySkinQuality.YiHua
-                    ? ("CardFrameFlash_2_" + starStr)
-                    : ("CardFrameFlash_1_" + starStr);
-
-                if (frameImg != null)
-                {
-                    Material fm = EffectFactory.TryLoadMaterial(framePath);
-                    frameImg.material = fm;
-                }
+                string framePath = (card.SkinQuality == DiySkinQuality.YiHua ? "CardFrameFlash_2_" : "CardFrameFlash_1_") + starStr;
+                if (frameImg != null) frameImg.material = EffectFactory.TryLoadMaterial(framePath);
 
                 if (card.SkinQuality == DiySkinQuality.NengPin)
                 {
-                    if (faceFlashImg != null)
-                    {
-                        faceFlashImg.material = null;
-                        faceFlashImg.gameObject.SetActive(false);
-                    }
+                    if (faceFlashImg != null) { faceFlashImg.material = null; faceFlashImg.gameObject.SetActive(false); }
                     return;
                 }
 
                 if (faceFlashImg != null)
                 {
-                    string facePath = card.SkinQuality == DiySkinQuality.XianPin
-                        ? "CardFaceFlash_1_4"
-                        : "CardFaceFlash_1";
+                    string facePath = card.SkinQuality == DiySkinQuality.XianPin ? "CardFaceFlash_1_4" : "CardFaceFlash_1";
                     Material faceMat = EffectFactory.TryLoadMaterial(facePath);
                     if (faceMat == null && facePath != "CardFaceFlash_1")
                         faceMat = EffectFactory.TryLoadMaterial("CardFaceFlash_1");
@@ -568,16 +568,242 @@ namespace CardDiy.Game
             }
         }
 
-        /// <summary>拖动平移或滚轮缩放时的高频轻量更新，不重新加载贴图。</summary>
+        /// <summary>轻量更新立绘缩放、偏移、镜像、旋转与融合斜切几何，不重载贴图。</summary>
         public void ApplyArtTransformOnly(DiyCard card)
         {
-            if (card == null || _artImageRect == null) return;
-            float scale = card.ArtScale;
-            if (scale < DiyCard.MinArtScale) scale = DiyCard.MinArtScale;
-            if (scale > DiyCard.MaxArtScale) scale = DiyCard.MaxArtScale;
+            if (card == null) return;
 
-            _artImageRect.localScale = new Vector3(scale, scale, 1f);
-            _artImageRect.anchoredPosition = new Vector2(card.ArtOffsetX, card.ArtOffsetY);
+            if (_fusionActive)
+            {
+                ApplyFusionLayout(card);
+                return;
+            }
+
+            if (_artImageRect != null)
+            {
+                ApplyRectTransformArt(_artImageRect, _artBasePos, _artBaseScale,
+                    card.ArtScale, card.ArtOffsetX, card.ArtOffsetY, card.ArtFlipX, card.ArtFlipY, card.ArtRotation);
+            }
+
+            if (_activeSpineKey.Length > 0)
+            {
+                ApplySpineTransform(_backAnimRoot, _backAnimBasePos, _backAnimBaseScale,
+                    card.ArtScale, card.ArtOffsetX, card.ArtOffsetY, card.ArtFlipX, card.ArtFlipY, card.ArtRotation);
+                ApplySpineTransform(_frontAnimRoot, _frontAnimBasePos, _frontAnimBaseScale,
+                    card.ArtScale, card.ArtOffsetX, card.ArtOffsetY, card.ArtFlipX, card.ArtFlipY, card.ArtRotation);
+            }
+        }
+
+        /// <summary>
+        /// 按自定义斜切角度(-90°..90°)与位置(-50%..50%)定位左右半平面 Mask 与斜切线，
+        /// 并将子立绘反旋 (+splitAngle) 抵消父遮罩旋转，保证左右立绘始终与最终卡面保持垂直。
+        /// </summary>
+        void ApplyFusionLayout(DiyCard card)
+        {
+            float w = (_mixedCardFaceRect != null && _mixedCardFaceRect.rect.width > 10f) ? _mixedCardFaceRect.rect.width : 125f;
+            float h = (_mixedCardFaceRect != null && _mixedCardFaceRect.rect.height > 10f) ? _mixedCardFaceRect.rect.height : 150f;
+
+            float angle = DiyCard.ClampFusionSplitAngle(card.FusionSplitAngle);
+            float offsetPct = DiyCard.ClampFusionSplitOffset(card.FusionSplitOffset);
+            float rad = angle * 0.0174532925f;
+            float cosA = Mathf.Cos(rad);
+            float sinA = Mathf.Sin(rad);
+
+            // Unity Y 向上、正 Z 逆时针：顺时针偏转 angle° 的切线对应 Z = -angle，法线 u(A→B) = (cosA, -sinA)
+            float ux = cosA;
+            float uy = -sinA;
+            float halfSpan = 0.5f * (w * Mathf.Abs(ux) + h * Mathf.Abs(uy));
+            float d = (offsetPct / 50f) * halfSpan;
+
+            Vector2 leftRootPos = new Vector2(ux * (d - FusionMaskWidth * 0.5f), uy * (d - FusionMaskWidth * 0.5f));
+            Vector2 rightRootPos = new Vector2(ux * (d + FusionMaskWidth * 0.5f), uy * (d + FusionMaskWidth * 0.5f));
+
+            if (_leftRootRect != null)
+            {
+                _leftRootRect.sizeDelta = new Vector2(FusionMaskWidth, FusionMaskHeight);
+                _leftRootRect.anchoredPosition = leftRootPos;
+                _leftRootRect.localEulerAngles = new Vector3(0f, 0f, -angle);
+            }
+            if (_rightRootRect != null)
+            {
+                _rightRootRect.sizeDelta = new Vector2(FusionMaskWidth, FusionMaskHeight);
+                _rightRootRect.anchoredPosition = rightRootPos;
+                _rightRootRect.localEulerAngles = new Vector3(0f, 0f, -angle);
+            }
+
+            ApplyFusionHalfArt(_leftFaceRect, leftRootPos, angle, cosA, sinA, _leftFaceBaseScale,
+                card.ArtScale, card.ArtOffsetX, card.ArtOffsetY, card.ArtFlipX, card.ArtFlipY, card.ArtRotation);
+            ApplyFusionHalfArt(_rightFaceRect, rightRootPos, angle, cosA, sinA, _rightFaceBaseScale,
+                card.ArtBScale, card.ArtBOffsetX, card.ArtBOffsetY, card.ArtBFlipX, card.ArtBFlipY, card.ArtBRotation);
+
+            if (_mixedLineRect != null)
+            {
+                bool showLine = Mathf.Abs(offsetPct) < 49.5f;
+                _mixedLineRect.gameObject.SetActive(showLine);
+                if (showLine)
+                {
+                    // 原生 Line 贴图内置 +20° 顺时针斜切，附加旋转 -(angle - 20°) 即可精准贴合任意角度
+                    _mixedLineRect.anchoredPosition = new Vector2(ux * d, uy * d);
+                    _mixedLineRect.localEulerAngles = new Vector3(0f, 0f, -(angle - DiyCard.DefaultFusionSplitAngle));
+                }
+            }
+        }
+
+        static void ApplyFusionHalfArt(
+            RectTransform rt,
+            Vector2 rootPos,
+            float splitAngle,
+            float cosA,
+            float sinA,
+            Vector3 baseScale,
+            float scale,
+            float offX,
+            float offY,
+            bool flipX,
+            bool flipY,
+            float rotationDeg)
+        {
+            if (rt == null) return;
+            float s = ClampScale(scale);
+            float userRot = DiyCard.NormalizeRotation(rotationDeg);
+            // 将卡面正向坐标 (offX, offY) 变换到父遮罩（旋转 -splitAngle）的局部空间：乘以 Rot(+splitAngle)
+            float dx = offX - rootPos.x;
+            float dy = offY - rootPos.y;
+            rt.anchoredPosition = new Vector2(dx * cosA - dy * sinA, dx * sinA + dy * cosA);
+            rt.localEulerAngles = new Vector3(0f, 0f, splitAngle - userRot);
+            rt.localScale = new Vector3(
+                baseScale.x * s * (flipX ? -1f : 1f),
+                baseScale.y * s * (flipY ? -1f : 1f),
+                baseScale.z);
+        }
+
+        static void ApplyRectTransformArt(RectTransform rt, Vector2 basePos, Vector3 baseScale, float scale, float offX, float offY, bool flipX, bool flipY, float rotationDeg)
+        {
+            if (rt == null) return;
+            float s = ClampScale(scale);
+            float rot = DiyCard.NormalizeRotation(rotationDeg);
+            rt.anchoredPosition = new Vector2(basePos.x + offX, basePos.y + offY);
+            rt.localScale = new Vector3(baseScale.x * s * (flipX ? -1f : 1f), baseScale.y * s * (flipY ? -1f : 1f), baseScale.z);
+            rt.localEulerAngles = new Vector3(0f, 0f, -rot);
+        }
+
+        static void ApplySpineTransform(Transform tf, Vector2 basePos, Vector3 baseScale, float scale, float offX, float offY, bool flipX, bool flipY, float rotationDeg)
+        {
+            if (tf == null || !tf.gameObject.activeSelf) return;
+            float s = ClampScale(scale);
+            float rot = DiyCard.NormalizeRotation(rotationDeg);
+            RectTransform rt = tf as RectTransform;
+            if (rt != null) rt.anchoredPosition = new Vector2(basePos.x + offX, basePos.y + offY);
+
+            if (flipX && !flipY && Mathf.Abs(rot) < 0.01f)
+            {
+                tf.localScale = new Vector3(baseScale.x * s, baseScale.y * s, baseScale.z);
+                tf.localEulerAngles = new Vector3(0f, 180f, 0f);
+            }
+            else
+            {
+                tf.localScale = new Vector3(baseScale.x * s * (flipX ? -1f : 1f), baseScale.y * s * (flipY ? -1f : 1f), baseScale.z);
+                tf.localEulerAngles = new Vector3(0f, 0f, -rot);
+            }
+        }
+
+        static float ClampScale(float s)
+        {
+            return s < DiyCard.MinArtScale ? DiyCard.MinArtScale : (s > DiyCard.MaxArtScale ? DiyCard.MaxArtScale : s);
+        }
+
+        void RenderFusionHalf(
+            Image faceImg,
+            int cardId,
+            int skinId,
+            Sprite preloadedCustom,
+            bool hasCustom,
+            ref string activeSpineKey,
+            ref string lastArtKey,
+            out bool expectAsyncSprite)
+        {
+            expectAsyncSprite = false;
+            if (faceImg == null) return;
+
+            if (hasCustom && preloadedCustom != null)
+            {
+                ReleaseFusionHalfSpine(faceImg, ref activeSpineKey);
+                lastArtKey = "";
+                faceImg.enabled = true;
+                faceImg.sprite = preloadedCustom;
+                faceImg.color = Color.white;
+                return;
+            }
+
+            if (cardId > 0 && skinId > 0)
+            {
+                try
+                {
+                    string backPath = AssetNameUtil.GetCardSkinFacePath(ResolveBaseCardId(cardId), skinId, false);
+                    if (!string.IsNullOrEmpty(backPath) && ProjectUtils.CheckResourceExist(backPath))
+                    {
+                        if (!string.Equals(activeSpineKey, backPath, StringComparison.Ordinal))
+                        {
+                            ReleaseFusionHalfSpine(faceImg, ref activeSpineKey);
+                            SpawnSpineUnder(backPath, faceImg.transform);
+                            activeSpineKey = backPath;
+                        }
+                        lastArtKey = "";
+                        faceImg.enabled = false;
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    if (_ctx != null) _ctx.Log.Warn("加载融合槽 Spine 皮肤失败，回退静态立绘：" + ex.Message);
+                }
+            }
+
+            ReleaseFusionHalfSpine(faceImg, ref activeSpineKey);
+            faceImg.enabled = true;
+
+            if (cardId > 0)
+            {
+                string key = BuildOfficialArtKey(cardId, skinId);
+                if (!string.Equals(lastArtKey, key, StringComparison.Ordinal))
+                {
+                    faceImg.sprite = null;
+                    lastArtKey = key;
+                }
+                expectAsyncSprite = true;
+                faceImg.color = Color.white;
+                NativeCardArtBridge.LoadOfficialCardArt(_ctx, cardId, skinId, faceImg, _cts.Token);
+            }
+            else
+            {
+                lastArtKey = "";
+                faceImg.sprite = null;
+                faceImg.color = new Color(0.10f, 0.12f, 0.15f, 0.72f);
+            }
+        }
+
+        static string BuildOfficialArtKey(int cardId, int skinId)
+        {
+            return cardId.ToString(CultureInfo.InvariantCulture) + ":" + skinId.ToString(CultureInfo.InvariantCulture);
+        }
+
+        static void ReleaseFusionHalfSpine(Image faceImg, ref string activeSpineKey)
+        {
+            if (faceImg != null && activeSpineKey.Length > 0)
+            {
+                try { ProjectUtils.ReleaseAddressableInstances(faceImg.transform, null); } catch (Exception) { }
+            }
+            activeSpineKey = "";
+        }
+
+        void ClearFusionArt()
+        {
+            ReleaseFusionHalfSpine(_leftCardFace, ref _activeLeftSpineKey);
+            ReleaseFusionHalfSpine(_rightCardFace, ref _activeRightSpineKey);
+            if (_leftCardFace != null) _leftCardFace.enabled = true;
+            if (_rightCardFace != null) _rightCardFace.enabled = true;
+            if (_mixedCardFaceRoot != null) _mixedCardFaceRoot.SetActive(false);
+            _fusionActive = false;
         }
 
         public void Dispose()
@@ -585,9 +811,13 @@ namespace CardDiy.Game
             CancelPendingLoads();
             ClearSpecialFaceLayout();
             ClearSpineAnimations();
+            ClearFusionArt();
             if (_nativeInstance != null)
             {
-                try { ProjectUtils.ReleaseAddressableInstances(_outerRoot.transform, null); } catch (Exception) { }
+                if (_outerRoot != null)
+                {
+                    try { ProjectUtils.ReleaseAddressableInstances(_outerRoot.transform, null); } catch (Exception) { }
+                }
                 _nativeInstance = null;
             }
             if (_outerRoot != null)
@@ -605,20 +835,16 @@ namespace CardDiy.Game
                 if (go == null) return false;
                 _nativeInstance = go;
 
-                // 彻底屏蔽原版卡牌的点击/悬停/拖拽战斗交互，避免在非对局场景触碰 BattleManager
                 CanvasGroup cg = go.GetComponent<CanvasGroup>();
                 if (cg == null) cg = go.AddComponent<CanvasGroup>();
                 cg.blocksRaycasts = false;
                 cg.interactable = false;
                 DisableRaycasts(go);
 
-                // 按实际预制体尺寸等比缩放到目标槽位
                 RectTransform rt = go.GetComponent<RectTransform>();
                 if (rt != null)
                 {
-                    rt.anchorMin = new Vector2(0.5f, 0.5f);
-                    rt.anchorMax = new Vector2(0.5f, 0.5f);
-                    rt.pivot = new Vector2(0.5f, 0.5f);
+                    rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
                     rt.anchoredPosition = Vector2.zero;
                     float nativeW = rt.rect.width > 10f ? rt.rect.width : FallbackBaseWidth;
                     float nativeH = rt.rect.height > 10f ? rt.rect.height : FallbackBaseHeight;
@@ -628,7 +854,6 @@ namespace CardDiy.Game
                     rt.localScale = new Vector3(s, s, 1f);
                 }
 
-                // 隐藏非预览用子节点
                 SetChildActive(go.transform, "CardBack", false);
                 SetChildActive(go.transform, "DelayShowAnim", false);
                 SetChildActive(go.transform, "AllTypeFlag", false);
@@ -643,8 +868,19 @@ namespace CardDiy.Game
                 _cardFaceObj = cardFaceTf != null ? cardFaceTf.gameObject : null;
                 _backAnimRoot = FindDeep(go.transform, "BackAnimRoot");
                 _frontAnimRoot = FindDeep(go.transform, "FrontAnimRoot");
-                if (_backAnimRoot != null) _backAnimRoot.gameObject.SetActive(false);
-                if (_frontAnimRoot != null) _frontAnimRoot.gameObject.SetActive(false);
+                InitAnimRoot(_backAnimRoot, out _backAnimBasePos, out _backAnimBaseScale);
+                InitAnimRoot(_frontAnimRoot, out _frontAnimBasePos, out _frontAnimBaseScale);
+
+                Transform mixedTf = FindDeep(go.transform, "MixedCardFaceRoot");
+                if (mixedTf != null)
+                {
+                    _mixedCardFaceRoot = mixedTf.gameObject;
+                    _mixedCardFaceRect = mixedTf as RectTransform;
+                    _mixedLineRect = mixedTf.Find("Line") as RectTransform;
+                    BindFusionSlot(mixedTf.Find("LeftCardFaceRoot"), "LeftCardFace", out _leftRootRect, out _leftCardFace, out _leftFaceRect, out _leftFaceBaseScale);
+                    BindFusionSlot(mixedTf.Find("RightCardFaceRoot"), "RightCardFace", out _rightRootRect, out _rightCardFace, out _rightFaceRect, out _rightFaceBaseScale);
+                    _mixedCardFaceRoot.SetActive(false);
+                }
 
                 Transform nameEn = FindDeep(go.transform, "NameLabel_EN");
                 if (nameEn != null && nameEn.parent != null && nameEn.parent != go.transform)
@@ -659,19 +895,10 @@ namespace CardDiy.Game
                 _descLabel = FindDeepTmp(go.transform, "DescLabel");
 
                 Transform animaT = FindDeep(go.transform, "Anima");
-                if (animaT != null)
-                {
-                    _animaObj = animaT.gameObject;
-                    _animaLabel = animaT.GetComponentInChildren<TextMeshProUGUI>(true);
-                }
+                if (animaT != null) { _animaObj = animaT.gameObject; _animaLabel = animaT.GetComponentInChildren<TextMeshProUGUI>(true); }
                 Transform hpT = FindDeep(go.transform, "HpCost");
-                if (hpT != null)
-                {
-                    _hpObj = hpT.gameObject;
-                    _hpLabel = hpT.GetComponentInChildren<TextMeshProUGUI>(true);
-                }
+                if (hpT != null) { _hpObj = hpT.gameObject; _hpLabel = hpT.GetComponentInChildren<TextMeshProUGUI>(true); }
 
-                // 在原生 Icon 图层位置插入 RectMask2D 裁剪视口，以支持自定义立绘的自由缩放平移
                 Image nativeIcon = FindDeepImage(go.transform, "Icon");
                 if (nativeIcon == null || _nameLabel == null || _descLabel == null)
                 {
@@ -696,163 +923,137 @@ namespace CardDiy.Game
             }
         }
 
+        static void InitAnimRoot(Transform tf, out Vector2 basePos, out Vector3 baseScale)
+        {
+            basePos = Vector2.zero;
+            baseScale = Vector3.one;
+            if (tf == null) return;
+            RectTransform rt = tf as RectTransform;
+            if (rt != null) basePos = rt.anchoredPosition;
+            baseScale = tf.localScale;
+            tf.gameObject.SetActive(false);
+        }
+
+        static void BindFusionSlot(Transform rootTf, string faceName, out RectTransform rootRect, out Image faceImg, out RectTransform faceRect, out Vector3 faceBaseScale)
+        {
+            rootRect = null; faceImg = null; faceRect = null; faceBaseScale = Vector3.one;
+            if (rootTf == null) return;
+            rootRect = rootTf as RectTransform;
+            if (rootRect != null)
+            {
+                rootRect.anchorMin = rootRect.anchorMax = rootRect.pivot = new Vector2(0.5f, 0.5f);
+                rootRect.localScale = Vector3.one;
+            }
+            // 使用纯色矩形 stencil 遮罩，确保任意斜切角度与偏移下接缝严密无透明留白
+            Image maskImg = rootTf.GetComponent<Image>();
+            if (maskImg != null) { maskImg.sprite = null; maskImg.color = Color.white; maskImg.raycastTarget = false; }
+            Mask mask = rootTf.GetComponent<Mask>();
+            if (mask != null) mask.showMaskGraphic = false;
+
+            Transform faceTf = rootTf.Find(faceName);
+            if (faceTf == null) return;
+            faceImg = faceTf.GetComponent<Image>();
+            if (faceImg == null) return;
+            faceImg.preserveAspect = true;
+            faceImg.raycastTarget = false;
+            faceRect = faceImg.rectTransform;
+            faceRect.anchorMin = faceRect.anchorMax = faceRect.pivot = new Vector2(0.5f, 0.5f);
+            faceBaseScale = faceRect.localScale;
+        }
+
         void WrapIconWithCropMask(Image nativeIcon)
         {
             RectTransform iconRt = nativeIcon.rectTransform;
-            Transform iconParent = iconRt.parent;
-            int sibling = iconRt.GetSiblingIndex();
-
             var maskGo = new GameObject("DiyArtCropMask", typeof(RectTransform), typeof(RectMask2D));
-            maskGo.transform.SetParent(iconParent, false);
-            maskGo.transform.SetSiblingIndex(sibling);
+            maskGo.transform.SetParent(iconRt.parent, false);
+            maskGo.transform.SetSiblingIndex(iconRt.GetSiblingIndex());
 
             RectTransform maskRt = maskGo.GetComponent<RectTransform>();
-            maskRt.anchorMin = iconRt.anchorMin;
-            maskRt.anchorMax = iconRt.anchorMax;
-            maskRt.pivot = iconRt.pivot;
-            maskRt.anchoredPosition = iconRt.anchoredPosition;
-            maskRt.sizeDelta = iconRt.sizeDelta;
-            maskRt.localScale = iconRt.localScale;
-            maskRt.localRotation = iconRt.localRotation;
+            maskRt.anchorMin = iconRt.anchorMin; maskRt.anchorMax = iconRt.anchorMax; maskRt.pivot = iconRt.pivot;
+            maskRt.anchoredPosition = iconRt.anchoredPosition; maskRt.sizeDelta = iconRt.sizeDelta;
+            maskRt.localScale = iconRt.localScale; maskRt.localRotation = iconRt.localRotation;
 
-            // 把原生 Icon 放进裁剪框内并充满，作为自由缩放平移的图层
             iconRt.SetParent(maskRt, false);
-            iconRt.anchorMin = Vector2.zero;
-            iconRt.anchorMax = Vector2.one;
-            iconRt.pivot = new Vector2(0.5f, 0.5f);
-            iconRt.offsetMin = Vector2.zero;
-            iconRt.offsetMax = Vector2.zero;
-            iconRt.anchoredPosition = Vector2.zero;
-            iconRt.localScale = Vector3.one;
+            iconRt.anchorMin = Vector2.zero; iconRt.anchorMax = Vector2.one; iconRt.pivot = new Vector2(0.5f, 0.5f);
+            iconRt.offsetMin = Vector2.zero; iconRt.offsetMax = Vector2.zero;
+            iconRt.anchoredPosition = Vector2.zero; iconRt.localScale = Vector3.one;
             nativeIcon.preserveAspect = true;
             nativeIcon.raycastTarget = false;
 
             _artViewportRect = maskRt;
             _artImage = nativeIcon;
             _artImageRect = iconRt;
+            _artBasePos = Vector2.zero;
+            _artBaseScale = Vector3.one;
         }
 
-        /// <summary>
-        /// 仿实机卡面的自绘兜底布局：
-        ///   上半右侧卡画（带 RectMask2D） + 上半左侧竖排卡名 + 下半暖色羊皮纸描述区 + 原生 0/1/2 边框 + 底部境界圆点。
-        /// </summary>
         void BuildFallbackCard(Transform parent)
         {
             _usingNative = false;
-            float w = _targetWidth;
-            float h = _targetHeight;
+            float w = _targetWidth, h = _targetHeight;
+            TMP_FontAsset font = Ui.FindFont();
 
-            GameObject bgGo = DiyTheme.CreateStretchChild(parent, "FallbackBackdrop", 3f, 3f, -3f, -3f);
-            _fallbackRealmBackdrop = bgGo.AddComponent<Image>();
-            _fallbackRealmBackdrop.color = new Color(0.75f, 0.62f, 0.30f, 1f);
-            _fallbackRealmBackdrop.raycastTarget = false;
+            _fallbackRealmBackdrop = AddImg(DiyTheme.CreateStretchChild(parent, "FallbackBackdrop", 3f, 3f, -3f, -3f), new Color(0.75f, 0.62f, 0.30f, 1f));
+            _sectBg = AddImg(DiyTheme.CreateStretchChild(parent, "SectBG", 6f, 6f, -6f, -6f), Color.white);
 
-            GameObject sectGo = DiyTheme.CreateStretchChild(parent, "SectBG", 6f, 6f, -6f, -6f);
-            _sectBg = sectGo.AddComponent<Image>();
-            _sectBg.color = Color.white;
-            _sectBg.raycastTarget = false;
-
-            float artLeft = w * 0.19f;
-            float artTop = h * 0.035f;
-            float artW = w * 0.76f;
-            float artH = h * 0.50f;
-            GameObject maskGo = DiyTheme.CreateTopLeftChild(parent, "DiyArtCropMask", artLeft, -artTop, artW, artH);
+            GameObject maskGo = DiyTheme.CreateTopLeftChild(parent, "DiyArtCropMask", w * 0.19f, -h * 0.035f, w * 0.76f, h * 0.50f);
             maskGo.AddComponent<RectMask2D>();
             _artViewportRect = maskGo.GetComponent<RectTransform>();
 
             GameObject artGo = DiyTheme.CreateStretchChild(maskGo.transform, "Icon", 0f, 0f, 0f, 0f);
-            _artImage = artGo.AddComponent<Image>();
+            _artImage = AddImg(artGo, Color.white);
             _artImage.preserveAspect = true;
-            _artImage.color = Color.white;
-            _artImage.raycastTarget = false;
             _artImageRect = artGo.GetComponent<RectTransform>();
 
             _artHintObj = DiyTheme.CreateStretchChild(maskGo.transform, "ArtHint", 4f, 4f, -4f, -4f);
-            TextMeshProUGUI hintTmp = _artHintObj.AddComponent<TextMeshProUGUI>();
-            TMP_FontAsset font = Ui.FindFont();
-            if (font != null) hintTmp.font = font;
-            hintTmp.text = "未选立绘";
-            hintTmp.fontSize = w * 0.06f;
-            hintTmp.alignment = TextAlignmentOptions.Center;
-            hintTmp.color = new Color(0.25f, 0.22f, 0.18f, 0.7f);
-            hintTmp.raycastTarget = false;
+            AddTmp(_artHintObj, font, "未选立绘", w * 0.06f, new Color(0.25f, 0.22f, 0.18f, 0.7f), TextAlignmentOptions.Center, false, false);
 
-            float descTop = h * 0.545f;
-            float descH = h * 0.405f;
-            GameObject parchmentGo = DiyTheme.CreateTopLeftChild(parent, "ParchmentDescBG", w * 0.055f, -descTop, w * 0.89f, descH);
-            Image parchImg = parchmentGo.AddComponent<Image>();
-            parchImg.color = new Color(0.93f, 0.89f, 0.80f, 0.98f);
-            parchImg.raycastTarget = false;
+            GameObject parchGo = DiyTheme.CreateTopLeftChild(parent, "ParchmentDescBG", w * 0.055f, -h * 0.545f, w * 0.89f, h * 0.405f);
+            AddImg(parchGo, new Color(0.93f, 0.89f, 0.80f, 0.98f));
+            _descLabel = AddTmp(DiyTheme.CreateStretchChild(parchGo.transform, "DescLabel", 10f, 8f, -10f, -8f), font, "", w * 0.082f, new Color(0.18f, 0.14f, 0.11f, 1f), TextAlignmentOptions.Center, false, true);
 
-            GameObject descGo = DiyTheme.CreateStretchChild(parchmentGo.transform, "DescLabel", 10f, 8f, -10f, -8f);
-            _descLabel = descGo.AddComponent<TextMeshProUGUI>();
-            if (font != null) _descLabel.font = font;
-            _descLabel.fontSize = w * 0.082f;
-            _descLabel.color = new Color(0.18f, 0.14f, 0.11f, 1f);
-            _descLabel.alignment = TextAlignmentOptions.Center;
-            _descLabel.enableWordWrapping = true;
-            _descLabel.richText = true;
-            _descLabel.raycastTarget = false;
-
-            GameObject frameGo = DiyTheme.CreateStretchChild(parent, "LevelBG", 0f, 0f, 0f, 0f);
-            _levelFrame = frameGo.AddComponent<Image>();
-            _levelFrame.color = Color.white;
-            _levelFrame.raycastTarget = false;
+            _levelFrame = AddImg(DiyTheme.CreateStretchChild(parent, "LevelBG", 0f, 0f, 0f, 0f), Color.white);
 
             GameObject nameStrip = DiyTheme.CreateTopLeftChild(parent, "NameStrip", w * 0.045f, -h * 0.04f, w * 0.145f, h * 0.49f);
-            Image stripBg = nameStrip.AddComponent<Image>();
-            stripBg.color = new Color(0.08f, 0.07f, 0.06f, 0.62f);
-            stripBg.raycastTarget = false;
-
-            GameObject nameGo = DiyTheme.CreateStretchChild(nameStrip.transform, "NameLabel", 1f, 2f, -1f, -2f);
-            _nameLabel = nameGo.AddComponent<TextMeshProUGUI>();
-            if (font != null) _nameLabel.font = font;
-            _nameLabel.fontSize = w * 0.088f;
-            _nameLabel.fontStyle = FontStyles.Bold;
-            _nameLabel.color = new Color(0.98f, 0.97f, 0.94f, 1f);
-            _nameLabel.alignment = TextAlignmentOptions.Top;
+            AddImg(nameStrip, new Color(0.08f, 0.07f, 0.06f, 0.62f));
+            _nameLabel = AddTmp(DiyTheme.CreateStretchChild(nameStrip.transform, "NameLabel", 1f, 2f, -1f, -2f), font, "", w * 0.088f, new Color(0.98f, 0.97f, 0.94f, 1f), TextAlignmentOptions.Top, true, false);
             _nameLabel.lineSpacing = -12f;
-            _nameLabel.raycastTarget = false;
 
-            float badgeSize = w * 0.145f;
-            _animaObj = DiyTheme.CreateTopLeftChild(parent, "Anima", w - badgeSize - 6f, -6f, badgeSize, badgeSize);
-            Image aImg = _animaObj.AddComponent<Image>();
-            aImg.color = new Color(0.17f, 0.50f, 0.75f, 0.96f);
-            aImg.raycastTarget = false;
-            GameObject aLblGo = DiyTheme.CreateStretchChild(_animaObj.transform, "AnimaLabel", 0f, 0f, 0f, 0f);
-            _animaLabel = aLblGo.AddComponent<TextMeshProUGUI>();
-            if (font != null) _animaLabel.font = font;
-            _animaLabel.fontSize = badgeSize * 0.62f;
-            _animaLabel.fontStyle = FontStyles.Bold;
-            _animaLabel.color = Color.white;
-            _animaLabel.alignment = TextAlignmentOptions.Center;
-            _animaLabel.raycastTarget = false;
+            float bs = w * 0.145f;
+            _animaObj = DiyTheme.CreateTopLeftChild(parent, "Anima", w - bs - 6f, -6f, bs, bs);
+            AddImg(_animaObj, new Color(0.17f, 0.50f, 0.75f, 0.96f));
+            _animaLabel = AddTmp(DiyTheme.CreateStretchChild(_animaObj.transform, "AnimaLabel", 0f, 0f, 0f, 0f), font, "", bs * 0.62f, Color.white, TextAlignmentOptions.Center, true, false);
 
-            _hpObj = DiyTheme.CreateTopLeftChild(parent, "HpCost", w - badgeSize - 6f, -(badgeSize + 10f), badgeSize, badgeSize);
-            Image hImg = _hpObj.AddComponent<Image>();
-            hImg.color = new Color(0.65f, 0.15f, 0.19f, 0.96f);
-            hImg.raycastTarget = false;
-            GameObject hLblGo = DiyTheme.CreateStretchChild(_hpObj.transform, "HpCostLabel", 0f, 0f, 0f, 0f);
-            _hpLabel = hLblGo.AddComponent<TextMeshProUGUI>();
-            if (font != null) _hpLabel.font = font;
-            _hpLabel.fontSize = badgeSize * 0.62f;
-            _hpLabel.fontStyle = FontStyles.Bold;
-            _hpLabel.color = Color.white;
-            _hpLabel.alignment = TextAlignmentOptions.Center;
-            _hpLabel.raycastTarget = false;
+            _hpObj = DiyTheme.CreateTopLeftChild(parent, "HpCost", w - bs - 6f, -(bs + 10f), bs, bs);
+            AddImg(_hpObj, new Color(0.65f, 0.15f, 0.19f, 0.96f));
+            _hpLabel = AddTmp(DiyTheme.CreateStretchChild(_hpObj.transform, "HpCostLabel", 0f, 0f, 0f, 0f), font, "", bs * 0.62f, Color.white, TextAlignmentOptions.Center, true, false);
 
-            float dotSize = 6f;
-            float dotGap = 5f;
-            float totalW = 6 * dotSize + 5 * dotGap;
-            float startX = (w - totalW) * 0.5f;
+            float startX = (w - 61f) * 0.5f;
             for (int i = 0; i < 6; i++)
-            {
-                GameObject dotGo = DiyTheme.CreateTopLeftChild(parent, "RealmDot_" + i.ToString(CultureInfo.InvariantCulture), startX + i * (dotSize + dotGap), -(h - 12f), dotSize, dotSize);
-                Image dImg = dotGo.AddComponent<Image>();
-                dImg.color = new Color(0.95f, 0.85f, 0.30f, 1f);
-                dImg.raycastTarget = false;
-                _fallbackDots[i] = dImg;
-            }
+                _fallbackDots[i] = AddImg(DiyTheme.CreateTopLeftChild(parent, "RealmDot_" + i.ToString(CultureInfo.InvariantCulture), startX + i * 11f, -(h - 12f), 6f, 6f), new Color(0.95f, 0.85f, 0.30f, 1f));
+        }
+
+        static Image AddImg(GameObject go, Color color)
+        {
+            Image img = go.AddComponent<Image>();
+            img.color = color;
+            img.raycastTarget = false;
+            return img;
+        }
+
+        static TextMeshProUGUI AddTmp(GameObject go, TMP_FontAsset font, string text, float size, Color color, TextAlignmentOptions align, bool bold, bool wrap)
+        {
+            TextMeshProUGUI t = go.AddComponent<TextMeshProUGUI>();
+            if (font != null) t.font = font;
+            t.text = text;
+            t.fontSize = size;
+            t.color = color;
+            t.alignment = align;
+            if (bold) t.fontStyle = FontStyles.Bold;
+            t.enableWordWrapping = wrap;
+            t.richText = true;
+            t.raycastTarget = false;
+            return t;
         }
 
         void CancelPendingLoads()
@@ -867,14 +1068,9 @@ namespace CardDiy.Game
 
         static int ResolveBaseCardId(int cardId)
         {
-            int baseId = cardId;
-            try
-            {
-                int r = CardFactory.GetBaseCardId(cardId);
-                if (r > 0) baseId = r;
-            }
+            try { int r = CardFactory.GetBaseCardId(cardId); if (r > 0) return r; }
             catch (Exception) { }
-            return baseId;
+            return cardId;
         }
 
         static void SetCostBadge(GameObject root, TextMeshProUGUI label, int value)
@@ -882,8 +1078,7 @@ namespace CardDiy.Game
             if (root == null) return;
             bool show = value > 0;
             root.SetActive(show);
-            if (show && label != null)
-                label.text = value.ToString(CultureInfo.InvariantCulture);
+            if (show && label != null) label.text = value.ToString(CultureInfo.InvariantCulture);
         }
 
         static void SetCostBadgeObj(GameObject root, int value)
@@ -903,20 +1098,14 @@ namespace CardDiy.Game
             if (root == null) return;
             Graphic[] graphics = root.GetComponentsInChildren<Graphic>(true);
             for (int i = 0; i < graphics.Length; i++)
-            {
                 if (graphics[i] != null) graphics[i].raycastTarget = false;
-            }
         }
 
         static string ToVerticalText(string text)
         {
             if (string.IsNullOrEmpty(text)) return "";
             var sb = new StringBuilder(text.Length * 2);
-            for (int i = 0; i < text.Length; i++)
-            {
-                if (i > 0) sb.Append('\n');
-                sb.Append(text[i]);
-            }
+            for (int i = 0; i < text.Length; i++) { if (i > 0) sb.Append('\n'); sb.Append(text[i]); }
             return sb.ToString();
         }
 
@@ -929,23 +1118,18 @@ namespace CardDiy.Game
                 case DiyRealm.YuanYing: return new Color(0.56f, 0.36f, 0.78f, 1f);
                 case DiyRealm.HuaShen: return new Color(0.86f, 0.70f, 0.28f, 1f);
                 case DiyRealm.FanXu: return new Color(0.84f, 0.36f, 0.26f, 1f);
-                default: return new Color(0.55f, 0.60f, 0.64f, 1f);
+                default: return new Color(0.55f, 0.58f, 0.52f, 1f);
             }
-        }
-
-        static void SetChildActive(Transform root, string childName, bool active)
-        {
-            Transform t = FindDeep(root, childName);
-            if (t != null) t.gameObject.SetActive(active);
         }
 
         static Transform FindDeep(Transform root, string name)
         {
             if (root == null) return null;
-            Transform[] all = root.GetComponentsInChildren<Transform>(true);
-            for (int i = 0; i < all.Length; i++)
+            if (root.name == name) return root;
+            for (int i = 0; i < root.childCount; i++)
             {
-                if (all[i] != null && all[i].name == name) return all[i];
+                Transform hit = FindDeep(root.GetChild(i), name);
+                if (hit != null) return hit;
             }
             return null;
         }
@@ -953,13 +1137,19 @@ namespace CardDiy.Game
         static Image FindDeepImage(Transform root, string name)
         {
             Transform t = FindDeep(root, name);
-            return t == null ? null : t.GetComponent<Image>();
+            return t != null ? t.GetComponent<Image>() : null;
         }
 
         static TextMeshProUGUI FindDeepTmp(Transform root, string name)
         {
             Transform t = FindDeep(root, name);
-            return t == null ? null : t.GetComponent<TextMeshProUGUI>();
+            return t != null ? t.GetComponent<TextMeshProUGUI>() : null;
+        }
+
+        static void SetChildActive(Transform root, string name, bool active)
+        {
+            Transform t = FindDeep(root, name);
+            if (t != null) t.gameObject.SetActive(active);
         }
     }
 }

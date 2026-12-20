@@ -91,16 +91,6 @@ namespace CardDiy.Game
             return ManagedPathGuard.TryResolveManagedPngPath(imagesDir, rawFileName, out fullPath, out normalizedName, out error);
         }
 
-        public static string ResolveImagePath(string folderName, string pathOrFileName)
-        {
-            string fullPath;
-            string norm;
-            string err;
-            if (TryResolveManagedImagePath(folderName, pathOrFileName, out fullPath, out norm, out err))
-                return fullPath;
-            return "";
-        }
-
         public static List<string> ListImageFileNames(string folderName)
         {
             var result = new List<string>();

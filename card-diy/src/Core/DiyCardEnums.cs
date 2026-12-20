@@ -2,132 +2,22 @@ using System;
 
 namespace CardDiy.Core
 {
-    /// <summary>门派（数值与游戏 Proto.Sect 对齐）。</summary>
-    public enum DiySect
-    {
-        None = 0,
-        YunLingJianZong = 1,
-        QiXingGe = 2,
-        WuXingDaoMeng = 3,
-        DuanXuanZong = 4
-    }
-
-    /// <summary>副职（数值与游戏 Proto.Career 对齐）。</summary>
-    public enum DiyCareer
-    {
-        None = 0,
-        LianDanShi = 1,
-        FuZhouShi = 2,
-        QinShi = 3,
-        HuaShi = 4,
-        ZhenFaShi = 5,
-        LingZhiShi = 6,
-        MingLiShi = 7
-    }
-
-    /// <summary>境界（数值与游戏 Proto.Level 对齐）。</summary>
-    public enum DiyRealm
-    {
-        LianQi = 1,
-        ZhuJi = 2,
-        JinDan = 3,
-        YuanYing = 4,
-        HuaShen = 5,
-        FanXu = 6
-    }
-
-    /// <summary>牌型（数值与游戏 Proto.CardType 对齐）。</summary>
-    public enum DiyCardType
-    {
-        Normal = 0,
-        Consume = 1,
-        Refine = 2,
-        Sustain = 3,
-        Change = 4
-    }
-
-    /// <summary>子类别（常用项与游戏 Proto.Subcategory 对齐）。</summary>
-    public enum DiySubcategory
-    {
-        None = 0,
-        JiYuan = 1,
-        Artifact = 2,
-        Pet = 3,
-        MiShu = 4,
-        Growth = 5,
-        Dream = 14
-    }
-
-    /// <summary>皮肤品质流光（对应游戏原生 CardFrameFlash_1/2_{星级} 与 CardFaceFlash_1/_1_4）。</summary>
-    public enum DiySkinQuality
-    {
-        Normal = 0,
-        NengPin = 1,
-        YiPin = 2,
-        XianPin = 3,
-        YiHua = 4
-    }
+    public enum DiySect { None = 0, YunLingJianZong = 1, QiXingGe = 2, WuXingDaoMeng = 3, DuanXuanZong = 4 }
+    public enum DiyCareer { None = 0, LianDanShi = 1, FuZhouShi = 2, QinShi = 3, HuaShi = 4, ZhenFaShi = 5, LingZhiShi = 6, MingLiShi = 7 }
+    public enum DiyRealm { LianQi = 1, ZhuJi = 2, JinDan = 3, YuanYing = 4, HuaShen = 5, FanXu = 6 }
+    public enum DiyCardType { Normal = 0, Consume = 1, Refine = 2, Sustain = 3, Change = 4 }
+    public enum DiySubcategory { None = 0, JiYuan = 1, Artifact = 2, Pet = 3, MiShu = 4, Growth = 5, Dream = 14 }
+    public enum DiyCardKind { Normal = 0, Dream = 1 }
+    public enum DiySkinQuality { Normal = 0, NengPin = 1, YiPin = 2, XianPin = 3, YiHua = 4 }
 
     /// <summary>
-    /// 枚举显示名、JSON 键名与安全解析表。
-    /// 严格遵守 ILRuntime 规则（YX006/YX007）：不调用 enum.ToString()，不使用三参数 Enum.Parse。
+    /// ILRuntime 安全枚举表（不调用 enum.ToString() 或三参 Enum.Parse）。
     /// </summary>
     public static class DiyEnumNames
     {
-        public static readonly DiySect[] AllSects = new DiySect[]
+        public static string SectDisplay(DiySect s)
         {
-            DiySect.None,
-            DiySect.YunLingJianZong,
-            DiySect.QiXingGe,
-            DiySect.WuXingDaoMeng,
-            DiySect.DuanXuanZong
-        };
-
-        public static readonly DiyCareer[] AllCareers = new DiyCareer[]
-        {
-            DiyCareer.None,
-            DiyCareer.LianDanShi,
-            DiyCareer.FuZhouShi,
-            DiyCareer.QinShi,
-            DiyCareer.HuaShi,
-            DiyCareer.ZhenFaShi,
-            DiyCareer.LingZhiShi,
-            DiyCareer.MingLiShi
-        };
-
-        public static readonly DiyRealm[] AllRealms = new DiyRealm[]
-        {
-            DiyRealm.LianQi,
-            DiyRealm.ZhuJi,
-            DiyRealm.JinDan,
-            DiyRealm.YuanYing,
-            DiyRealm.HuaShen,
-            DiyRealm.FanXu
-        };
-
-        public static readonly DiyCardType[] AllCardTypes = new DiyCardType[]
-        {
-            DiyCardType.Normal,
-            DiyCardType.Consume,
-            DiyCardType.Refine,
-            DiyCardType.Sustain,
-            DiyCardType.Change
-        };
-
-        public static readonly DiySubcategory[] AllSubcategories = new DiySubcategory[]
-        {
-            DiySubcategory.None,
-            DiySubcategory.JiYuan,
-            DiySubcategory.Artifact,
-            DiySubcategory.Pet,
-            DiySubcategory.MiShu,
-            DiySubcategory.Growth,
-            DiySubcategory.Dream
-        };
-
-        public static string SectDisplay(DiySect sect)
-        {
-            switch (sect)
+            switch (s)
             {
                 case DiySect.YunLingJianZong: return "云灵剑宗";
                 case DiySect.QiXingGe: return "七星阁";
@@ -137,9 +27,9 @@ namespace CardDiy.Core
             }
         }
 
-        public static string SectKey(DiySect sect)
+        public static string SectKey(DiySect s)
         {
-            switch (sect)
+            switch (s)
             {
                 case DiySect.YunLingJianZong: return "YunLingJianZong";
                 case DiySect.QiXingGe: return "QiXingGe";
@@ -149,7 +39,7 @@ namespace CardDiy.Core
             }
         }
 
-        public static DiySect ParseSect(string text, int numericFallback)
+        public static DiySect ParseSect(string text, int fb)
         {
             if (!string.IsNullOrEmpty(text))
             {
@@ -159,24 +49,17 @@ namespace CardDiy.Core
                 if (Eq(text, "DuanXuanZong") || Eq(text, "锻玄宗")) return DiySect.DuanXuanZong;
                 if (Eq(text, "None") || Eq(text, "InvalidSect") || Eq(text, "无门派")) return DiySect.None;
             }
-            return SectFromInt(numericFallback);
+            return SectFromInt(fb);
         }
 
         public static DiySect SectFromInt(int v)
         {
-            switch (v)
-            {
-                case 1: return DiySect.YunLingJianZong;
-                case 2: return DiySect.QiXingGe;
-                case 3: return DiySect.WuXingDaoMeng;
-                case 4: return DiySect.DuanXuanZong;
-                default: return DiySect.None;
-            }
+            return (v >= 1 && v <= 4) ? (DiySect)v : DiySect.None;
         }
 
-        public static string CareerDisplay(DiyCareer career)
+        public static string CareerDisplay(DiyCareer c)
         {
-            switch (career)
+            switch (c)
             {
                 case DiyCareer.LianDanShi: return "炼丹师";
                 case DiyCareer.FuZhouShi: return "符咒师";
@@ -189,9 +72,9 @@ namespace CardDiy.Core
             }
         }
 
-        public static string CareerKey(DiyCareer career)
+        public static string CareerKey(DiyCareer c)
         {
-            switch (career)
+            switch (c)
             {
                 case DiyCareer.LianDanShi: return "LianDanShi";
                 case DiyCareer.FuZhouShi: return "FuZhouShi";
@@ -204,7 +87,7 @@ namespace CardDiy.Core
             }
         }
 
-        public static DiyCareer ParseCareer(string text, int numericFallback)
+        public static DiyCareer ParseCareer(string text, int fb)
         {
             if (!string.IsNullOrEmpty(text))
             {
@@ -217,29 +100,18 @@ namespace CardDiy.Core
                 if (Eq(text, "MingLiShi") || Eq(text, "命理师")) return DiyCareer.MingLiShi;
                 if (Eq(text, "None") || Eq(text, "InvalidCareer") || Eq(text, "无副职")) return DiyCareer.None;
             }
-            return CareerFromInt(numericFallback);
+            return CareerFromInt(fb);
         }
 
         public static DiyCareer CareerFromInt(int v)
         {
-            switch (v)
-            {
-                case 1: return DiyCareer.LianDanShi;
-                case 2: return DiyCareer.FuZhouShi;
-                case 3: return DiyCareer.QinShi;
-                case 4: return DiyCareer.HuaShi;
-                case 5: return DiyCareer.ZhenFaShi;
-                case 6: return DiyCareer.LingZhiShi;
-                case 7: return DiyCareer.MingLiShi;
-                default: return DiyCareer.None;
-            }
+            return (v >= 1 && v <= 7) ? (DiyCareer)v : DiyCareer.None;
         }
 
-        public static string RealmDisplay(DiyRealm realm)
+        public static string RealmDisplay(DiyRealm r)
         {
-            switch (realm)
+            switch (r)
             {
-                case DiyRealm.LianQi: return "炼气";
                 case DiyRealm.ZhuJi: return "筑基";
                 case DiyRealm.JinDan: return "金丹";
                 case DiyRealm.YuanYing: return "元婴";
@@ -249,11 +121,10 @@ namespace CardDiy.Core
             }
         }
 
-        public static string RealmKey(DiyRealm realm)
+        public static string RealmKey(DiyRealm r)
         {
-            switch (realm)
+            switch (r)
             {
-                case DiyRealm.LianQi: return "LianQi";
                 case DiyRealm.ZhuJi: return "ZhuJi";
                 case DiyRealm.JinDan: return "JinDan";
                 case DiyRealm.YuanYing: return "YuanYing";
@@ -263,7 +134,7 @@ namespace CardDiy.Core
             }
         }
 
-        public static DiyRealm ParseRealm(string text, int numericFallback)
+        public static DiyRealm ParseRealm(string text, int fb)
         {
             if (!string.IsNullOrEmpty(text))
             {
@@ -274,32 +145,12 @@ namespace CardDiy.Core
                 if (Eq(text, "HuaShen") || Eq(text, "化神")) return DiyRealm.HuaShen;
                 if (Eq(text, "FanXu") || Eq(text, "返虚")) return DiyRealm.FanXu;
             }
-            return RealmFromInt(numericFallback);
+            return RealmFromInt(fb);
         }
 
         public static DiyRealm RealmFromInt(int v)
         {
-            switch (v)
-            {
-                case 2: return DiyRealm.ZhuJi;
-                case 3: return DiyRealm.JinDan;
-                case 4: return DiyRealm.YuanYing;
-                case 5: return DiyRealm.HuaShen;
-                case 6: return DiyRealm.FanXu;
-                default: return DiyRealm.LianQi;
-            }
-        }
-
-        public static string CardTypeDisplay(DiyCardType t)
-        {
-            switch (t)
-            {
-                case DiyCardType.Consume: return "消耗";
-                case DiyCardType.Refine: return "炼化";
-                case DiyCardType.Sustain: return "持续";
-                case DiyCardType.Change: return "变化";
-                default: return "普通";
-            }
+            return (v >= 1 && v <= 6) ? (DiyRealm)v : DiyRealm.LianQi;
         }
 
         public static string CardTypeKey(DiyCardType t)
@@ -314,7 +165,7 @@ namespace CardDiy.Core
             }
         }
 
-        public static DiyCardType ParseCardType(string text, int numericFallback)
+        public static DiyCardType ParseCardType(string text, int fb)
         {
             if (!string.IsNullOrEmpty(text))
             {
@@ -324,33 +175,12 @@ namespace CardDiy.Core
                 if (Eq(text, "Change") || Eq(text, "变化")) return DiyCardType.Change;
                 if (Eq(text, "Normal") || Eq(text, "普通")) return DiyCardType.Normal;
             }
-            return CardTypeFromInt(numericFallback);
+            return CardTypeFromInt(fb);
         }
 
         public static DiyCardType CardTypeFromInt(int v)
         {
-            switch (v)
-            {
-                case 1: return DiyCardType.Consume;
-                case 2: return DiyCardType.Refine;
-                case 3: return DiyCardType.Sustain;
-                case 4: return DiyCardType.Change;
-                default: return DiyCardType.Normal;
-            }
-        }
-
-        public static string SubcategoryDisplay(DiySubcategory s)
-        {
-            switch (s)
-            {
-                case DiySubcategory.JiYuan: return "机缘";
-                case DiySubcategory.Artifact: return "法宝";
-                case DiySubcategory.Pet: return "灵宠";
-                case DiySubcategory.MiShu: return "秘术";
-                case DiySubcategory.Growth: return "成长";
-                case DiySubcategory.Dream: return "梦境";
-                default: return "常规";
-            }
+            return (v >= 1 && v <= 4) ? (DiyCardType)v : DiyCardType.Normal;
         }
 
         public static string SubcategoryKey(DiySubcategory s)
@@ -367,7 +197,7 @@ namespace CardDiy.Core
             }
         }
 
-        public static DiySubcategory ParseSubcategory(string text, int numericFallback)
+        public static DiySubcategory ParseSubcategory(string text, int fb)
         {
             if (!string.IsNullOrEmpty(text))
             {
@@ -379,93 +209,13 @@ namespace CardDiy.Core
                 if (Eq(text, "Dream") || Eq(text, "DreamCard") || Eq(text, "梦境")) return DiySubcategory.Dream;
                 if (Eq(text, "None") || Eq(text, "InvalidSubcategory") || Eq(text, "常规")) return DiySubcategory.None;
             }
-            return SubcategoryFromInt(numericFallback);
+            return SubcategoryFromInt(fb);
         }
 
         public static DiySubcategory SubcategoryFromInt(int v)
         {
-            switch (v)
-            {
-                case 1: return DiySubcategory.JiYuan;
-                case 2: return DiySubcategory.Artifact;
-                case 3: return DiySubcategory.Pet;
-                case 4: return DiySubcategory.MiShu;
-                case 5: return DiySubcategory.Growth;
-                case 14: return DiySubcategory.Dream;
-                default: return DiySubcategory.None;
-            }
-        }
-
-        public static DiySect CycleSect(DiySect current, int delta)
-        {
-            int idx = 0;
-            for (int i = 0; i < AllSects.Length; i++)
-            {
-                if (AllSects[i] == current) { idx = i; break; }
-            }
-            int next = (idx + delta) % AllSects.Length;
-            if (next < 0) next += AllSects.Length;
-            return AllSects[next];
-        }
-
-        public static DiyCareer CycleCareer(DiyCareer current, int delta)
-        {
-            int idx = 0;
-            for (int i = 0; i < AllCareers.Length; i++)
-            {
-                if (AllCareers[i] == current) { idx = i; break; }
-            }
-            int next = (idx + delta) % AllCareers.Length;
-            if (next < 0) next += AllCareers.Length;
-            return AllCareers[next];
-        }
-
-        public static DiyRealm CycleRealm(DiyRealm current, int delta)
-        {
-            int idx = 0;
-            for (int i = 0; i < AllRealms.Length; i++)
-            {
-                if (AllRealms[i] == current) { idx = i; break; }
-            }
-            int next = (idx + delta) % AllRealms.Length;
-            if (next < 0) next += AllRealms.Length;
-            return AllRealms[next];
-        }
-
-        public static DiyCardType CycleCardType(DiyCardType current, int delta)
-        {
-            int idx = 0;
-            for (int i = 0; i < AllCardTypes.Length; i++)
-            {
-                if (AllCardTypes[i] == current) { idx = i; break; }
-            }
-            int next = (idx + delta) % AllCardTypes.Length;
-            if (next < 0) next += AllCardTypes.Length;
-            return AllCardTypes[next];
-        }
-
-        public static DiySubcategory CycleSubcategory(DiySubcategory current, int delta)
-        {
-            int idx = 0;
-            for (int i = 0; i < AllSubcategories.Length; i++)
-            {
-                if (AllSubcategories[i] == current) { idx = i; break; }
-            }
-            int next = (idx + delta) % AllSubcategories.Length;
-            if (next < 0) next += AllSubcategories.Length;
-            return AllSubcategories[next];
-        }
-
-        public static string SkinQualityDisplay(DiySkinQuality q)
-        {
-            switch (q)
-            {
-                case DiySkinQuality.NengPin: return "能品(原色边框流光)";
-                case DiySkinQuality.YiPin: return "逸品(原色边框+全卡流光)";
-                case DiySkinQuality.XianPin: return "仙品(原色边框+强效流光)";
-                case DiySkinQuality.YiHua: return "异画(水墨银边+全卡流光)";
-                default: return "普通";
-            }
+            if (v == 14) return DiySubcategory.Dream;
+            return (v >= 1 && v <= 5) ? (DiySubcategory)v : DiySubcategory.None;
         }
 
         public static string SkinQualityShortTag(DiySkinQuality q)
@@ -492,7 +242,7 @@ namespace CardDiy.Core
             }
         }
 
-        public static DiySkinQuality ParseSkinQuality(string text, int numericFallback)
+        public static DiySkinQuality ParseSkinQuality(string text, int fb)
         {
             if (!string.IsNullOrEmpty(text))
             {
@@ -502,19 +252,22 @@ namespace CardDiy.Core
                 if (Eq(text, "YiHua") || Eq(text, "异画") || Eq(text, "DanQingPu") || Eq(text, "丹青谱")) return DiySkinQuality.YiHua;
                 if (Eq(text, "Normal") || Eq(text, "普通")) return DiySkinQuality.Normal;
             }
-            return SkinQualityFromInt(numericFallback);
+            return (fb >= 1 && fb <= 4) ? (DiySkinQuality)fb : DiySkinQuality.Normal;
         }
 
-        public static DiySkinQuality SkinQualityFromInt(int v)
+        public static string CardKindKey(DiyCardKind k)
         {
-            switch (v)
+            return k == DiyCardKind.Dream ? "Dream" : "Normal";
+        }
+
+        public static DiyCardKind ParseCardKind(string text, int fb)
+        {
+            if (!string.IsNullOrEmpty(text))
             {
-                case 1: return DiySkinQuality.NengPin;
-                case 2: return DiySkinQuality.YiPin;
-                case 3: return DiySkinQuality.XianPin;
-                case 4: return DiySkinQuality.YiHua;
-                default: return DiySkinQuality.Normal;
+                if (Eq(text, "Dream") || Eq(text, "DreamCard") || Eq(text, "梦境") || Eq(text, "梦卡")) return DiyCardKind.Dream;
+                return DiyCardKind.Normal;
             }
+            return fb == 1 ? DiyCardKind.Dream : DiyCardKind.Normal;
         }
 
         static bool Eq(string a, string b)

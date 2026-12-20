@@ -198,7 +198,7 @@ public class CardDiyTests
         Assert.True(res.Ok, res.Error);
         Assert.Single(res.Cards);
         DiyCard back = res.Cards[0];
-        Assert.Equal(4, back.SchemaVersion);
+        Assert.Equal(5, back.SchemaVersion);
         Assert.Equal("万法归灵剑", back.Name);
         Assert.False(back.AutoColorNumbers);
         Assert.Equal(DiySkinQuality.YiHua, back.SkinQuality);
@@ -417,6 +417,164 @@ public class CardDiyTests
 
         Assert.True(ManagedPathGuard.IsValidGifHeader(new byte[] { (byte)'G', (byte)'I', (byte)'F', (byte)'8', (byte)'9', (byte)'a', 0 }));
         Assert.False(ManagedPathGuard.IsValidGifHeader(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }));
+    }
+
+    [Fact]
+    public void Fusion_Swap_SplitGeometry_Mirror_AndRotation_RoundTripInJsonV5()
+    {
+        var card = new DiyCard
+        {
+            Id = "diy_fusion_1",
+            Name = "云剑八卦融",
+            CardKind = DiyCardKind.Normal,
+            Realm = DiyRealm.YuanYing,
+            FusionEnabled = true,
+            FusionSplitAngle = -35f,
+            FusionSplitOffset = 18.5f,
+            ArtCardId = 1000001,
+            ArtSkinId = 101,
+            ArtImagePath = "left_a.png",
+            ArtScale = 1.25f,
+            ArtOffsetX = -15f,
+            ArtOffsetY = 10f,
+            ArtFlipX = true,
+            ArtFlipY = false,
+            ArtRotation = 45f,
+            ArtBCardId = 1000011,
+            ArtBSkinId = 202,
+            ArtBImagePath = "right_b.png",
+            ArtBScale = 1.6f,
+            ArtBOffsetX = 22f,
+            ArtBOffsetY = -12f,
+            ArtBFlipX = false,
+            ArtBFlipY = true,
+            ArtBRotation = -90f
+        };
+
+        string json = DiyCardJson.SerializeCard(card, true);
+        DiyJsonImportResult res = DiyCardJson.Deserialize(json);
+        Assert.True(res.Ok, res.Error);
+        DiyCard back = res.Cards[0];
+
+        Assert.Equal(5, back.SchemaVersion);
+        Assert.True(back.FusionEnabled);
+        Assert.Equal(-35f, back.FusionSplitAngle, 1);
+        Assert.Equal(18.5f, back.FusionSplitOffset, 1);
+        Assert.Equal(1000001, back.ArtCardId);
+        Assert.Equal(101, back.ArtSkinId);
+        Assert.Equal("left_a.png", back.ArtImagePath);
+        Assert.True(back.ArtFlipX);
+        Assert.False(back.ArtFlipY);
+        Assert.Equal(45f, back.ArtRotation, 1);
+
+        Assert.Equal(1000011, back.ArtBCardId);
+        Assert.Equal(202, back.ArtBSkinId);
+        Assert.Equal("right_b.png", back.ArtBImagePath);
+        Assert.Equal(1.6f, back.ArtBScale, 2);
+        Assert.Equal(22f, back.ArtBOffsetX, 1);
+        Assert.Equal(-12f, back.ArtBOffsetY, 1);
+        Assert.False(back.ArtBFlipX);
+        Assert.True(back.ArtBFlipY);
+        Assert.Equal(-90f, back.ArtBRotation, 1);
+
+        back.SwapFusionArts();
+        Assert.Equal(-35f, back.FusionSplitAngle, 1);
+        Assert.Equal(18.5f, back.FusionSplitOffset, 1);
+        Assert.Equal(1000011, back.ArtCardId);
+        Assert.Equal(202, back.ArtSkinId);
+        Assert.Equal("right_b.png", back.ArtImagePath);
+        Assert.Equal(1.6f, back.ArtScale, 2);
+        Assert.False(back.ArtFlipX);
+        Assert.True(back.ArtFlipY);
+        Assert.Equal(-90f, back.ArtRotation, 1);
+
+        Assert.Equal(1000001, back.ArtBCardId);
+        Assert.Equal(101, back.ArtBSkinId);
+        Assert.Equal("left_a.png", back.ArtBImagePath);
+        Assert.Equal(1.25f, back.ArtBScale, 2);
+        Assert.True(back.ArtBFlipX);
+        Assert.False(back.ArtBFlipY);
+        Assert.Equal(45f, back.ArtBRotation, 1);
+
+        Assert.Equal(90f, DiyCard.ClampFusionSplitAngle(140f), 1);
+        Assert.Equal(-90f, DiyCard.ClampFusionSplitAngle(-120f), 1);
+        Assert.Equal(20f, DiyCard.ClampFusionSplitAngle(float.NaN), 1);
+        Assert.Equal(50f, DiyCard.ClampFusionSplitOffset(80f), 1);
+        Assert.Equal(-50f, DiyCard.ClampFusionSplitOffset(-80f), 1);
+        Assert.Equal(-90f, DiyCard.NormalizeRotation(270f), 1);
+        Assert.Equal(90f, DiyCard.NormalizeRotation(-270f), 1);
+        Assert.Equal(0f, DiyCard.NormalizeRotation(float.NaN), 1);
+
+        back.ResetFusionSplit();
+        Assert.Equal(20f, back.FusionSplitAngle, 1);
+        Assert.Equal(0f, back.FusionSplitOffset, 1);
+    }
+
+    [Fact]
+    public void DreamMode_UpgradesLegacyJson_AndFallbacksRemovedSigilKindSafely()
+    {
+        string legacyDreamJson = @"{
+          ""schemaVersion"": 4,
+          ""name"": ""梦中云剑"",
+          ""realm"": ""JinDan"",
+          ""subcategory"": ""Dream"",
+          ""artCardId"": 1000001,
+          ""descLv1"": ""6攻""
+        }";
+        DiyJsonImportResult dreamRes = DiyCardJson.Deserialize(legacyDreamJson);
+        Assert.True(dreamRes.Ok, dreamRes.Error);
+        DiyCard dream = dreamRes.Cards[0];
+        Assert.Equal(DiyCardKind.Dream, dream.CardKind);
+        Assert.True(dream.IsDream);
+        Assert.Equal(DiySubcategory.Dream, dream.Subcategory);
+        Assert.True(dream.ArtFlipX);
+        Assert.Equal(20f, dream.FusionSplitAngle, 1);
+        Assert.Equal(0f, dream.FusionSplitOffset, 1);
+
+        string unflippedDreamJson = @"{
+          ""schemaVersion"": 5,
+          ""name"": ""正向梦剑"",
+          ""cardKind"": ""Dream"",
+          ""artFlipX"": false,
+          ""descLv1"": ""6攻""
+        }";
+        DiyJsonImportResult unflipped = DiyCardJson.Deserialize(unflippedDreamJson);
+        Assert.True(unflipped.Ok, unflipped.Error);
+        Assert.True(unflipped.Cards[0].IsDream);
+        Assert.False(unflipped.Cards[0].ArtFlipX);
+
+        // 旧版含已移除 Sigil 类型的 JSON 应平滑降级为 Normal 不报错
+        string legacySigilJson = @"{
+          ""schemaVersion"": 5,
+          ""name"": ""旧刻印"",
+          ""cardKind"": ""Sigil"",
+          ""realm"": ""HuaShen"",
+          ""descLv1"": ""6攻""
+        }";
+        DiyJsonImportResult sigilRes = DiyCardJson.Deserialize(legacySigilJson);
+        Assert.True(sigilRes.Ok, sigilRes.Error);
+        Assert.Equal(DiyCardKind.Normal, sigilRes.Cards[0].CardKind);
+        Assert.False(sigilRes.Cards[0].IsDream);
+    }
+
+    [Fact]
+    public void ManagedInflate_DecompressesRawDeflateUtf8Payload()
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < 600; i++)
+            sb.Append("<div class=\"card\">弈仙牌自定义融合斜切 #").Append(i).Append("</div>\n");
+        byte[] orig = System.Text.Encoding.UTF8.GetBytes(sb.ToString());
+        byte[] rawDeflate;
+        using (var ms = new MemoryStream())
+        {
+            using (var ds = new DeflateStream(ms, CompressionLevel.Optimal, true))
+                ds.Write(orig, 0, orig.Length);
+            rawDeflate = ms.ToArray();
+        }
+        byte[] restored;
+        string err;
+        Assert.True(ManagedInflate.DecompressRaw(rawDeflate, 0, rawDeflate.Length, out restored, out err), err);
+        Assert.Equal(orig, restored);
     }
 
     static void SetPx(byte[] buf, int w, int x, int y, byte r, byte g, byte b, byte a)

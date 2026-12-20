@@ -13,8 +13,7 @@ using Yx.ModSdk;
 namespace CardDiy.Game
 {
     /// <summary>
-    /// 桥接游戏原生资源与卡牌配置（逃生舱层）。
-    /// 修正星级索引映射：DiyCard.StarLevel (1..3) -> Proto.CardConfig.rarity (0..2)，确保原生卡框正确加载。
+    /// 桥接游戏原生资源与官方卡牌配置（逃生舱层）。
     /// </summary>
     public static class NativeCardArtBridge
     {
@@ -27,11 +26,11 @@ namespace CardDiy.Game
             conf.name = card.GetDisplayName();
             conf.desc = card.GetDescriptionForStar(clampedStar);
             conf.level = (Level)(int)card.Realm;
-            conf.rarity = clampedStar - 1; // 游戏官方 rarity 为 0/1/2（对应 1/2/3 级）
+            conf.rarity = clampedStar - 1;
             conf.sect = (Sect)(int)card.Sect;
             conf.career = (Career)(int)card.Career;
             conf.cardType = (CardType)(int)card.CardType;
-            conf.subcategory = (Subcategory)(int)card.Subcategory;
+            conf.subcategory = card.IsDream ? Subcategory.DreamCard : (Subcategory)(int)card.Subcategory;
             conf.anima = card.GetAnimaCostForStar(clampedStar);
             conf.hpCost = card.GetHpCostForStar(clampedStar);
             conf.actionAgain = card.ActionAgain;
@@ -41,19 +40,12 @@ namespace CardDiy.Game
         public static string GetFrameSpritePath(DiyCard card, int starLevel)
         {
             if (card == null) return "CardUI_LianQi_0";
-            if (card.Subcategory == DiySubcategory.Dream)
-                return "DreamCardUI_" + DiyEnumNames.RealmKey(card.Realm);
+            if (card.IsDream) return "DreamCardUI_" + DiyEnumNames.RealmKey(card.Realm);
             int nativeRarity = (starLevel < 1 ? 1 : (starLevel > 3 ? 3 : starLevel)) - 1;
             return "CardUI_" + DiyEnumNames.RealmKey(card.Realm) + "_" + nativeRarity.ToString(CultureInfo.InvariantCulture);
         }
 
-        public static void LoadFrameAndBottomSprites(
-            ModContext ctx,
-            DiyCard card,
-            int starLevel,
-            Image sectBg,
-            Image levelFrame,
-            CancellationToken token)
+        public static void LoadFrameAndBottomSprites(ModContext ctx, DiyCard card, int starLevel, Image sectBg, Image levelFrame, CancellationToken token)
         {
             if (card == null) return;
             CardConfig conf = BuildPreviewCardConfig(card, starLevel);
@@ -62,7 +54,8 @@ namespace CardDiy.Game
             {
                 try
                 {
-                    string bottomPath = AssetNameUtil.GetCardBottomSpritePath(conf);
+                    // 原版梦境卡无门派/副职底纹
+                    string bottomPath = card.IsDream ? "" : AssetNameUtil.GetCardBottomSpritePath(conf);
                     if (!string.IsNullOrEmpty(bottomPath))
                     {
                         sectBg.gameObject.SetActive(true);
@@ -99,19 +92,10 @@ namespace CardDiy.Game
             }
         }
 
-        public static void LoadOfficialCardArt(
-            ModContext ctx,
-            int artCardId,
-            int artSkinId,
-            Image artIcon,
-            CancellationToken token)
+        public static void LoadOfficialCardArt(ModContext ctx, int artCardId, int artSkinId, Image artIcon, CancellationToken token)
         {
             if (artIcon == null) return;
-            if (artCardId <= 0)
-            {
-                artIcon.sprite = null;
-                return;
-            }
+            if (artCardId <= 0) { artIcon.sprite = null; return; }
             try
             {
                 int baseId = CardFactory.GetBaseCardId(artCardId);
@@ -133,158 +117,9 @@ namespace CardDiy.Game
             }
         }
 
-        public static bool TryFindOfficialCard(string query, out CardConfig found, out string error)
-        {
-            found = null;
-            error = null;
-            if (string.IsNullOrEmpty(query) || query.Trim().Length == 0)
-            {
-                error = "请输入原版卡名或卡牌 ID";
-                return false;
-            }
-
-            string trimmed = query.Trim();
-            int cardId;
-            if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out cardId) && cardId > 0)
-            {
-                try
-                {
-                    CardConfig byId = CardFactory.FindCardConfig(cardId);
-                    if (byId != null)
-                    {
-                        found = byId;
-                        return true;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    error = "按 ID 查询原版卡失败：" + ex.Message;
-                    return false;
-                }
-                error = "未找到 ID 为 " + trimmed + " 的原版卡";
-                return false;
-            }
-
-            try
-            {
-                List<CardConfig> all = ConfigManager.GetCardConfigs((SeasonMechanismType)0, true);
-                if (all == null || all.Count == 0)
-                {
-                    error = "当前场景尚未加载原版卡表";
-                    return false;
-                }
-
-                CardConfig partialMatch = null;
-                for (int i = 0; i < all.Count; i++)
-                {
-                    CardConfig c = all[i];
-                    if (c == null || string.IsNullOrEmpty(c.name)) continue;
-                    if (string.Equals(c.name, trimmed, StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (c.rarity == 0 || found == null) found = c;
-                        if (c.rarity == 0) return true;
-                    }
-                    else if (c.name.IndexOf(trimmed, StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        if (partialMatch == null || (partialMatch.rarity != 0 && c.rarity == 0))
-                            partialMatch = c;
-                    }
-                }
-
-                if (found != null) return true;
-                if (partialMatch != null)
-                {
-                    found = partialMatch;
-                    return true;
-                }
-
-                error = "未找到包含「" + trimmed + "」的原版卡";
-                return false;
-            }
-            catch (Exception ex)
-            {
-                error = "检索原版卡表失败：" + ex.Message;
-                return false;
-            }
-        }
-
-        public static DiyCard CreateTemplateFromOfficial(CardConfig official, string defaultAuthor)
-        {
-            var card = new DiyCard();
-            if (official == null) return card;
-
-            int baseId = official.id;
-            try
-            {
-                int resolved = CardFactory.GetBaseCardId(official.id);
-                if (resolved > 0) baseId = resolved;
-            }
-            catch (Exception) { }
-
-            card.Name = DiyCard.ClampName(string.IsNullOrEmpty(official.name) ? "原版牌" : official.name);
-            card.Realm = DiyEnumNames.RealmFromInt((int)official.level);
-            card.StarLevel = official.rarity >= 0 && official.rarity <= 2 ? (official.rarity + 1) : 1;
-            card.Sect = DiyEnumNames.SectFromInt((int)official.sect);
-            card.Career = DiyEnumNames.CareerFromInt((int)official.career);
-            card.CardType = DiyEnumNames.CardTypeFromInt((int)official.cardType);
-            card.Subcategory = DiyEnumNames.SubcategoryFromInt((int)official.subcategory);
-            card.AnimaCost = official.anima < 0 ? -official.anima : official.anima;
-            card.HpCost = official.hpCost < 0 ? -official.hpCost : official.hpCost;
-            card.ActionAgain = official.actionAgain;
-            card.ArtCardId = baseId;
-            card.ArtSkinId = 0;
-            card.ArtImagePath = "";
-            card.ResetArtTransform();
-            card.DescLv1 = SafePlainDesc(official);
-            card.DescLv2 = "";
-            card.DescLv3 = "";
-            card.Author = defaultAuthor ?? "";
-
-            // 官方 rarity 为 0/1/2，分别映射到 1/2/3 级描述与独立灵气/生命消耗
-            try
-            {
-                List<CardConfig> tiers = ConfigManager.GetCardConfigsAllRarity(official.id);
-                if (tiers != null)
-                {
-                    for (int i = 0; i < tiers.Count; i++)
-                    {
-                        CardConfig t = tiers[i];
-                        if (t == null) continue;
-                        string parsed = SafePlainDesc(t);
-                        int ta = t.anima < 0 ? -t.anima : t.anima;
-                        int th = t.hpCost < 0 ? -t.hpCost : t.hpCost;
-                        if (t.rarity == 0)
-                        {
-                            card.DescLv1 = parsed;
-                            card.AnimaCost = ta;
-                            card.HpCost = th;
-                        }
-                        else if (t.rarity == 1)
-                        {
-                            card.DescLv2 = parsed;
-                            card.AnimaCostLv2 = ta;
-                            card.HpCostLv2 = th;
-                        }
-                        else if (t.rarity == 2)
-                        {
-                            card.DescLv3 = parsed;
-                            card.AnimaCostLv3 = ta;
-                            card.HpCostLv3 = th;
-                        }
-                    }
-                }
-            }
-            catch (Exception) { }
-
-            card.Normalize();
-            return card;
-        }
-
         static string _cachedOfficialCatalogJson;
 
-        /// <summary>
-        /// 导出游戏完整官方基础卡牌列表为 JSON，供独立工作台进行 0ms 实时模糊检索、模板导入与原版立绘/皮肤提取。
-        /// </summary>
+        /// <summary>导出完整官方卡牌列表为 JSON（含梦境/融合标注与皮肤动效元数据）。</summary>
         public static string GetOfficialCatalogJson(ModContext ctx)
         {
             if (!string.IsNullOrEmpty(_cachedOfficialCatalogJson))
@@ -295,21 +130,14 @@ namespace CardDiy.Game
                 List<CardConfig> all = ConfigManager.GetCardConfigs((SeasonMechanismType)0, true);
                 if (all == null || all.Count == 0) return "{\"cards\":[]}";
 
-                // 按基础卡 ID 去重（使用 string 键规避 ILRuntime YX014 警告）
+                var combineByOutput = BuildCombineLookup();
                 var byBaseId = new Dictionary<string, CardConfig>();
                 var orderedKeys = new List<string>();
                 for (int i = 0; i < all.Count; i++)
                 {
                     CardConfig c = all[i];
                     if (c == null || c.id <= 0 || string.IsNullOrEmpty(c.name)) continue;
-                    int baseId = c.id;
-                    try
-                    {
-                        int r = CardFactory.GetBaseCardId(c.id);
-                        if (r > 0) baseId = r;
-                    }
-                    catch (Exception) { }
-
+                    int baseId = ResolveBaseId(c.id);
                     string key = baseId.ToString(CultureInfo.InvariantCulture);
                     CardConfig existing;
                     if (!byBaseId.TryGetValue(key, out existing))
@@ -323,30 +151,20 @@ namespace CardDiy.Game
                     }
                 }
 
-                var sb = new StringBuilder(orderedKeys.Count * 160 + 64);
+                var sb = new StringBuilder(orderedKeys.Count * 180 + 2048);
                 sb.Append("{\"cards\":[");
+                int emittedCount = 0;
                 for (int i = 0; i < orderedKeys.Count; i++)
                 {
-                    if (i > 0) sb.Append(",");
+                    if (emittedCount > 0) sb.Append(",");
+                    emittedCount++;
                     string key = orderedKeys[i];
                     CardConfig c = byBaseId[key];
-                    int baseId = c.id;
-                    try
-                    {
-                        int r = CardFactory.GetBaseCardId(c.id);
-                        if (r > 0) baseId = r;
-                    }
-                    catch (Exception) { }
+                    int baseId = ResolveBaseId(c.id);
 
-                    string d1 = SafePlainDesc(c);
-                    string d2 = "";
-                    string d3 = "";
-                    int anima1 = c.anima < 0 ? -c.anima : c.anima;
-                    int anima2 = -1;
-                    int anima3 = -1;
-                    int hp1 = c.hpCost < 0 ? -c.hpCost : c.hpCost;
-                    int hp2 = -1;
-                    int hp3 = -1;
+                    string d1 = SafePlainDesc(c), d2 = "", d3 = "";
+                    int anima1 = c.anima < 0 ? -c.anima : c.anima, anima2 = -1, anima3 = -1;
+                    int hp1 = c.hpCost < 0 ? -c.hpCost : c.hpCost, hp2 = -1, hp3 = -1;
                     try
                     {
                         List<CardConfig> tiers = ConfigManager.GetCardConfigsAllRarity(c.id);
@@ -371,63 +189,47 @@ namespace CardDiy.Game
                     DiyCareer career = DiyEnumNames.CareerFromInt((int)c.career);
                     DiyCardType ctype = DiyEnumNames.CardTypeFromInt((int)c.cardType);
                     DiySubcategory sub = DiyEnumNames.SubcategoryFromInt((int)c.subcategory);
+                    bool isDream = sub == DiySubcategory.Dream;
 
-                    sb.Append("{\"id\":");
-                    sb.Append(baseId.ToString(CultureInfo.InvariantCulture));
-                    sb.Append(",\"name\":");
-                    sb.Append(DiyCardJson.EscapeString(c.name));
-                    sb.Append(",\"realm\":");
-                    sb.Append(DiyCardJson.EscapeString(DiyEnumNames.RealmKey(realm)));
-                    sb.Append(",\"realmName\":");
-                    sb.Append(DiyCardJson.EscapeString(DiyEnumNames.RealmDisplay(realm)));
-                    sb.Append(",\"sect\":");
-                    sb.Append(DiyCardJson.EscapeString(DiyEnumNames.SectKey(sect)));
-                    sb.Append(",\"sectName\":");
-                    sb.Append(DiyCardJson.EscapeString(DiyEnumNames.SectDisplay(sect)));
-                    sb.Append(",\"career\":");
-                    sb.Append(DiyCardJson.EscapeString(DiyEnumNames.CareerKey(career)));
-                    sb.Append(",\"careerName\":");
-                    sb.Append(DiyCardJson.EscapeString(DiyEnumNames.CareerDisplay(career)));
-                    sb.Append(",\"cardType\":");
-                    sb.Append(DiyCardJson.EscapeString(DiyEnumNames.CardTypeKey(ctype)));
-                    sb.Append(",\"subcategory\":");
-                    sb.Append(DiyCardJson.EscapeString(DiyEnumNames.SubcategoryKey(sub)));
-                    sb.Append(",\"animaCost\":");
-                    sb.Append(anima1.ToString(CultureInfo.InvariantCulture));
-                    sb.Append(",\"animaCostLv2\":");
-                    sb.Append(anima2.ToString(CultureInfo.InvariantCulture));
-                    sb.Append(",\"animaCostLv3\":");
-                    sb.Append(anima3.ToString(CultureInfo.InvariantCulture));
-                    sb.Append(",\"hpCost\":");
-                    sb.Append(hp1.ToString(CultureInfo.InvariantCulture));
-                    sb.Append(",\"hpCostLv2\":");
-                    sb.Append(hp2.ToString(CultureInfo.InvariantCulture));
-                    sb.Append(",\"hpCostLv3\":");
-                    sb.Append(hp3.ToString(CultureInfo.InvariantCulture));
-                    sb.Append(",\"actionAgain\":");
-                    sb.Append(c.actionAgain ? "true" : "false");
-                    sb.Append(",\"descLv1\":");
-                    sb.Append(DiyCardJson.EscapeString(d1));
-                    sb.Append(",\"descLv2\":");
-                    sb.Append(DiyCardJson.EscapeString(d2));
-                    sb.Append(",\"descLv3\":");
-                    sb.Append(DiyCardJson.EscapeString(d3));
-
-                    // 可选原版皮肤 ID 列表与详细品级/动效标注
-                    List<int> skins = null;
-                    try { skins = ConfigManager.GetCardSkinIds(baseId); }
-                    catch (Exception) { }
-
-                    sb.Append(",\"skinIds\":[");
-                    if (skins != null)
+                    int fusionLeftId = 0, fusionRightId = 0;
+                    CardCombineConfig comb;
+                    if (combineByOutput.TryGetValue(key, out comb) && comb != null)
                     {
-                        for (int s = 0; s < skins.Count; s++)
-                        {
-                            if (s > 0) sb.Append(",");
-                            sb.Append(skins[s].ToString(CultureInfo.InvariantCulture));
-                        }
+                        fusionLeftId = comb.inputCard1;
+                        fusionRightId = comb.inputCard2;
                     }
-                    sb.Append("],\"skins\":[");
+                    else
+                    {
+                        TryGetOverrideFusionPair(c, out fusionLeftId, out fusionRightId);
+                    }
+
+                    sb.Append("{\"id\":"); sb.Append(baseId.ToString(CultureInfo.InvariantCulture));
+                    sb.Append(",\"name\":"); sb.Append(DiyCardJson.EscapeString(c.name));
+                    sb.Append(",\"isDream\":"); sb.Append(isDream ? "true" : "false");
+                    sb.Append(",\"fusionLeftId\":"); sb.Append(fusionLeftId.ToString(CultureInfo.InvariantCulture));
+                    sb.Append(",\"fusionRightId\":"); sb.Append(fusionRightId.ToString(CultureInfo.InvariantCulture));
+                    sb.Append(",\"realm\":"); sb.Append(DiyCardJson.EscapeString(DiyEnumNames.RealmKey(realm)));
+                    sb.Append(",\"realmName\":"); sb.Append(DiyCardJson.EscapeString(DiyEnumNames.RealmDisplay(realm)));
+                    sb.Append(",\"sect\":"); sb.Append(DiyCardJson.EscapeString(DiyEnumNames.SectKey(sect)));
+                    sb.Append(",\"sectName\":"); sb.Append(DiyCardJson.EscapeString(DiyEnumNames.SectDisplay(sect)));
+                    sb.Append(",\"career\":"); sb.Append(DiyCardJson.EscapeString(DiyEnumNames.CareerKey(career)));
+                    sb.Append(",\"careerName\":"); sb.Append(DiyCardJson.EscapeString(DiyEnumNames.CareerDisplay(career)));
+                    sb.Append(",\"cardType\":"); sb.Append(DiyCardJson.EscapeString(DiyEnumNames.CardTypeKey(ctype)));
+                    sb.Append(",\"subcategory\":"); sb.Append(DiyCardJson.EscapeString(DiyEnumNames.SubcategoryKey(sub)));
+                    sb.Append(",\"animaCost\":"); sb.Append(anima1.ToString(CultureInfo.InvariantCulture));
+                    sb.Append(",\"animaCostLv2\":"); sb.Append(anima2.ToString(CultureInfo.InvariantCulture));
+                    sb.Append(",\"animaCostLv3\":"); sb.Append(anima3.ToString(CultureInfo.InvariantCulture));
+                    sb.Append(",\"hpCost\":"); sb.Append(hp1.ToString(CultureInfo.InvariantCulture));
+                    sb.Append(",\"hpCostLv2\":"); sb.Append(hp2.ToString(CultureInfo.InvariantCulture));
+                    sb.Append(",\"hpCostLv3\":"); sb.Append(hp3.ToString(CultureInfo.InvariantCulture));
+                    sb.Append(",\"actionAgain\":"); sb.Append(c.actionAgain ? "true" : "false");
+                    sb.Append(",\"descLv1\":"); sb.Append(DiyCardJson.EscapeString(d1));
+                    sb.Append(",\"descLv2\":"); sb.Append(DiyCardJson.EscapeString(d2));
+                    sb.Append(",\"descLv3\":"); sb.Append(DiyCardJson.EscapeString(d3));
+
+                    List<int> skins = null;
+                    try { skins = ConfigManager.GetCardSkinIds(baseId); } catch (Exception) { }
+                    sb.Append(",\"skins\":[");
                     if (skins != null)
                     {
                         for (int s = 0; s < skins.Count; s++)
@@ -440,8 +242,7 @@ namespace CardDiy.Game
                 }
                 sb.Append("]}");
 
-                if (orderedKeys.Count > 0)
-                    _cachedOfficialCatalogJson = sb.ToString();
+                if (emittedCount > 0) _cachedOfficialCatalogJson = sb.ToString();
                 return sb.ToString();
             }
             catch (Exception ex)
@@ -453,10 +254,8 @@ namespace CardDiy.Game
 
         static void AppendSkinMetaJson(StringBuilder sb, int baseId, int skinId)
         {
-            int rarity = 0;
-            int theme = 0;
-            bool isSpecial = false;
-            bool isSpineAnim = false;
+            int rarity = 0, theme = 0;
+            bool isSpecial = false, isSpineAnim = false;
             try
             {
                 rarity = CardSkinModule.GetCardSkinRarity(skinId);
@@ -465,8 +264,7 @@ namespace CardDiy.Game
                 {
                     string bg, fg;
                     string addr = CardSkinFaceLayout.GetFaceAddress(baseId, skinId, out bg, out fg);
-                    if (!string.IsNullOrEmpty(addr) && ProjectUtils.CheckResourceExist(addr))
-                        isSpecial = true;
+                    if (!string.IsNullOrEmpty(addr) && ProjectUtils.CheckResourceExist(addr)) isSpecial = true;
                 }
                 if (!isSpecial)
                 {
@@ -474,39 +272,25 @@ namespace CardDiy.Game
                     string frontPath = AssetNameUtil.GetCardSkinFacePath(baseId, skinId, true);
                     if ((!string.IsNullOrEmpty(backPath) && ProjectUtils.CheckResourceExist(backPath))
                         || (!string.IsNullOrEmpty(frontPath) && ProjectUtils.CheckResourceExist(frontPath)))
-                    {
                         isSpineAnim = true;
-                    }
                 }
             }
             catch (Exception) { }
 
-            string tierName = GetSkinRarityDisplay(rarity);
             var lbl = new StringBuilder(32);
-            lbl.Append(tierName);
+            lbl.Append(GetSkinRarityDisplay(rarity));
             if (theme == 10) lbl.Append("·丹青谱");
             if (isSpecial) lbl.Append(rarity == 6 ? "·全画动效" : "·破框异画");
             else if (isSpineAnim) lbl.Append("·Spine动效");
-            lbl.Append(" (");
-            lbl.Append(skinId.ToString(CultureInfo.InvariantCulture));
-            lbl.Append(")");
+            lbl.Append(" ("); lbl.Append(skinId.ToString(CultureInfo.InvariantCulture)); lbl.Append(")");
 
-            sb.Append("{\"id\":");
-            sb.Append(skinId.ToString(CultureInfo.InvariantCulture));
-            sb.Append(",\"rarity\":");
-            sb.Append(rarity.ToString(CultureInfo.InvariantCulture));
-            sb.Append(",\"theme\":");
-            sb.Append(theme.ToString(CultureInfo.InvariantCulture));
-            sb.Append(",\"animated\":");
-            sb.Append((isSpineAnim || isSpecial) ? "true" : "false");
-            sb.Append(",\"special\":");
-            sb.Append(isSpecial ? "true" : "false");
-            sb.Append(",\"label\":");
-            sb.Append(DiyCardJson.EscapeString(lbl.ToString()));
+            sb.Append("{\"id\":"); sb.Append(skinId.ToString(CultureInfo.InvariantCulture));
+            sb.Append(",\"animated\":"); sb.Append((isSpineAnim || isSpecial) ? "true" : "false");
+            sb.Append(",\"label\":"); sb.Append(DiyCardJson.EscapeString(lbl.ToString()));
             sb.Append("}");
         }
 
-        public static string GetSkinRarityDisplay(int rarity)
+        static string GetSkinRarityDisplay(int rarity)
         {
             switch (rarity)
             {
@@ -520,17 +304,58 @@ namespace CardDiy.Game
             }
         }
 
+        static int ResolveBaseId(int cardId)
+        {
+            try { int r = CardFactory.GetBaseCardId(cardId); if (r > 0) return r; } catch (Exception) { }
+            return cardId;
+        }
+
         static string SafePlainDesc(CardConfig conf)
         {
             if (conf == null) return "";
             try
             {
                 string plain = ConfigExtension.ParsePlainDescription(conf);
-                if (!string.IsNullOrEmpty(plain))
-                    return DiyRichText.NormalizeImportedOfficialDesc(plain);
+                if (!string.IsNullOrEmpty(plain)) return DiyRichText.NormalizeImportedOfficialDesc(plain);
             }
             catch (Exception) { }
             return DiyRichText.NormalizeImportedOfficialDesc(conf.desc ?? "");
+        }
+
+        static Dictionary<string, CardCombineConfig> BuildCombineLookup()
+        {
+            var map = new Dictionary<string, CardCombineConfig>();
+            try
+            {
+                List<CardCombineConfig> list = ConfigManager.cardCombineConfigs;
+                if (list == null) return map;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    CardCombineConfig cc = list[i];
+                    if (cc == null || cc.outputCard <= 0 || cc.inputCard1 <= 0 || cc.inputCard2 <= 0 || cc.inputCard2 == 182) continue;
+                    string key = ResolveBaseId(cc.outputCard).ToString(CultureInfo.InvariantCulture);
+                    if (!map.ContainsKey(key)) map[key] = cc;
+                }
+            }
+            catch (Exception) { }
+            return map;
+        }
+
+        static bool TryGetOverrideFusionPair(CardConfig conf, out int leftId, out int rightId)
+        {
+            leftId = 0; rightId = 0;
+            if (conf == null) return false;
+            try
+            {
+                List<int> ids = conf.overrideSpriteIds;
+                if (ids != null && ids.Count >= 2 && ids[0] > 0 && ids[1] > 0)
+                {
+                    leftId = ids[0]; rightId = ids[1];
+                    return true;
+                }
+            }
+            catch (Exception) { }
+            return false;
         }
     }
 }

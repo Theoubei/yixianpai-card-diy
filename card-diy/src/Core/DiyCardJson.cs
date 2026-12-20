@@ -165,6 +165,7 @@ namespace CardDiy.Core
             WriteIntField(sb, "schemaVersion", DiyCard.CurrentSchemaVersion, pretty, inner, ref first);
             WriteStringField(sb, "id", c.Id, pretty, inner, ref first);
             WriteStringField(sb, "name", c.Name, pretty, inner, ref first);
+            WriteStringField(sb, "cardKind", DiyEnumNames.CardKindKey(c.CardKind), pretty, inner, ref first);
             WriteStringField(sb, "realm", DiyEnumNames.RealmKey(c.Realm), pretty, inner, ref first);
             WriteIntField(sb, "starLevel", c.StarLevel, pretty, inner, ref first);
             WriteStringField(sb, "sect", DiyEnumNames.SectKey(c.Sect), pretty, inner, ref first);
@@ -187,6 +188,21 @@ namespace CardDiy.Core
             WriteFloatField(sb, "artScale", c.ArtScale, pretty, inner, ref first);
             WriteFloatField(sb, "artOffsetX", c.ArtOffsetX, pretty, inner, ref first);
             WriteFloatField(sb, "artOffsetY", c.ArtOffsetY, pretty, inner, ref first);
+            WriteBoolField(sb, "artFlipX", c.ArtFlipX, pretty, inner, ref first);
+            WriteBoolField(sb, "artFlipY", c.ArtFlipY, pretty, inner, ref first);
+            WriteFloatField(sb, "artRotation", c.ArtRotation, pretty, inner, ref first);
+            WriteBoolField(sb, "fusionEnabled", c.FusionEnabled, pretty, inner, ref first);
+            WriteFloatField(sb, "fusionSplitAngle", c.FusionSplitAngle, pretty, inner, ref first);
+            WriteFloatField(sb, "fusionSplitOffset", c.FusionSplitOffset, pretty, inner, ref first);
+            WriteIntField(sb, "artBCardId", c.ArtBCardId, pretty, inner, ref first);
+            WriteIntField(sb, "artBSkinId", c.ArtBSkinId, pretty, inner, ref first);
+            WriteStringField(sb, "artBImagePath", c.ArtBImagePath, pretty, inner, ref first);
+            WriteFloatField(sb, "artBScale", c.ArtBScale, pretty, inner, ref first);
+            WriteFloatField(sb, "artBOffsetX", c.ArtBOffsetX, pretty, inner, ref first);
+            WriteFloatField(sb, "artBOffsetY", c.ArtBOffsetY, pretty, inner, ref first);
+            WriteBoolField(sb, "artBFlipX", c.ArtBFlipX, pretty, inner, ref first);
+            WriteBoolField(sb, "artBFlipY", c.ArtBFlipY, pretty, inner, ref first);
+            WriteFloatField(sb, "artBRotation", c.ArtBRotation, pretty, inner, ref first);
             WriteStringField(sb, "descLv1", c.DescLv1, pretty, inner, ref first);
             WriteStringField(sb, "descLv2", c.DescLv2, pretty, inner, ref first);
             WriteStringField(sb, "descLv3", c.DescLv3, pretty, inner, ref first);
@@ -275,6 +291,15 @@ namespace CardDiy.Core
             c.Career = DiyEnumNames.ParseCareer(GetString(obj, "career", ""), GetInt(obj, "career", 0));
             c.CardType = DiyEnumNames.ParseCardType(GetString(obj, "cardType", ""), GetInt(obj, "cardType", 0));
             c.Subcategory = DiyEnumNames.ParseSubcategory(GetString(obj, "subcategory", ""), GetInt(obj, "subcategory", 0));
+            bool hasCardKind = obj.ContainsKey("cardKind");
+            if (hasCardKind)
+            {
+                c.CardKind = DiyEnumNames.ParseCardKind(GetString(obj, "cardKind", ""), GetInt(obj, "cardKind", 0));
+            }
+            else
+            {
+                c.CardKind = c.Subcategory == DiySubcategory.Dream ? DiyCardKind.Dream : DiyCardKind.Normal;
+            }
             c.AnimaCost = GetInt(obj, "animaCost", 0);
             c.AnimaCostLv2 = GetInt(obj, "animaCostLv2", -1);
             c.AnimaCostLv3 = GetInt(obj, "animaCostLv3", -1);
@@ -291,6 +316,24 @@ namespace CardDiy.Core
             c.ArtScale = GetFloat(obj, "artScale", 1.0f);
             c.ArtOffsetX = GetFloat(obj, "artOffsetX", 0f);
             c.ArtOffsetY = GetFloat(obj, "artOffsetY", 0f);
+            bool hasArtFlipX = obj.ContainsKey("artFlipX");
+            // 兼容 v1~v4 旧版梦境卡 JSON：未显式指定 artFlipX 时自动启用官方梦卡水平镜像
+            c.ArtFlipX = hasArtFlipX ? GetBool(obj, "artFlipX", false) : (c.CardKind == DiyCardKind.Dream);
+            c.ArtFlipY = GetBool(obj, "artFlipY", false);
+            c.ArtRotation = GetFloat(obj, "artRotation", 0f);
+
+            c.FusionEnabled = GetBool(obj, "fusionEnabled", false);
+            c.FusionSplitAngle = GetFloat(obj, "fusionSplitAngle", DiyCard.DefaultFusionSplitAngle);
+            c.FusionSplitOffset = GetFloat(obj, "fusionSplitOffset", 0f);
+            c.ArtBCardId = GetInt(obj, "artBCardId", 0);
+            c.ArtBSkinId = GetInt(obj, "artBSkinId", 0);
+            c.ArtBImagePath = GetString(obj, "artBImagePath", "");
+            c.ArtBScale = GetFloat(obj, "artBScale", 1.0f);
+            c.ArtBOffsetX = GetFloat(obj, "artBOffsetX", 0f);
+            c.ArtBOffsetY = GetFloat(obj, "artBOffsetY", 0f);
+            c.ArtBFlipX = GetBool(obj, "artBFlipX", false);
+            c.ArtBFlipY = GetBool(obj, "artBFlipY", false);
+            c.ArtBRotation = GetFloat(obj, "artBRotation", 0f);
 
             string fallbackDesc = GetString(obj, "desc", "");
             c.DescLv1 = GetString(obj, "descLv1", fallbackDesc);

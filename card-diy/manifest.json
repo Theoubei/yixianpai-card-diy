@@ -1,9 +1,9 @@
 {
   "id": "com.cuanbei.carddiy",
   "name": "卡牌 DIY 编辑器",
-  "version": "0.4.3",
+  "version": "0.5.0",
   "author": "Cuanbei",
-  "description": "独立桌面窗口卡牌 DIY 工作台 v0.4.3：5档官方品质（普通/能品/逸品/仙品/异画）、Spine及超凡至臻动效皮肤、分星级独立灵气与血耗、一键与批量动效GIF导出、官方「耗尽」词条与自由自定义词条/颜色解析。",
+  "description": "独立桌面窗口卡牌 DIY 工作台 v0.5.0：原生两卡融合（自定义斜切角度与位置、正立卡面、一键对调 A↔B）、梦境卡（DreamCardUI 专属边框+默认镜像）、立绘水平/垂直镜像与自由旋转裁剪、撤销/重做、5档流光与 Spine/超凡至臻动效皮肤、官方「耗尽」及自定义富文本颜色、一键与批量动效GIF导出。",
   "sdkVersion": ">=1.0.0 <2.0.0",
   "entry": "plugins/CardDiy.dll",
   "entryType": "CardDiy.CardDiyMod",
