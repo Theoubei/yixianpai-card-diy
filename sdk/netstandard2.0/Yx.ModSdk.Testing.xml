@@ -19,6 +19,21 @@
         <member name="F:Yx.ModSdk.Testing.LogItem.Msg">
             <summary>日志正文。宿主替 mod 记的错误形如「OnLoad 失败：异常类型名: Message」「热键 greet 异常：……」。</summary>
         </member>
+        <member name="T:Yx.ModSdk.Testing.NativeCallRecord">
+            <summary>一次交给假原生导出的调用（<c>TestHost.NativeCalls</c>）。</summary>
+        </member>
+        <member name="F:Yx.ModSdk.Testing.NativeCallRecord.Mod">
+            <summary>发起调用的 mod id。</summary>
+        </member>
+        <member name="F:Yx.ModSdk.Testing.NativeCallRecord.Lib">
+            <summary>库名（manifest natives[].name）。</summary>
+        </member>
+        <member name="F:Yx.ModSdk.Testing.NativeCallRecord.Export">
+            <summary>导出名。</summary>
+        </member>
+        <member name="F:Yx.ModSdk.Testing.NativeCallRecord.Input">
+            <summary>mod 传的输入 JSON（null 已按 <c>{}</c>）。</summary>
+        </member>
         <member name="T:Yx.ModSdk.Testing.TestHost">
             <summary>
             内存宿主：在普通 .NET 里按与游戏内 Loader 相同的生命周期驱动 mod（登记 → 实例化 → OnLoad → 配置/事件/热键/时钟/数据/钩子 → 停用/热重载）。
@@ -81,7 +96,8 @@
         </member>
         <member name="M:Yx.ModSdk.Testing.TestHost.Tick(System.Double)">
             <summary>
-            推进时钟并跑一帧：任务队列（含延时、每帧任务）→ mod 的 OnUpdate，顺序与游戏内 Loader 的 Pump 一致。
+            推进时钟并跑一帧：先把排队的原生调用交给假导出（见 <see cref="M:Yx.ModSdk.Testing.TestHost.SetNative(System.String,System.String,System.Func{System.String,System.String})"/>），再跑任务队列（含延时、每帧任务、原生回调）→ mod 的 OnUpdate，
+            顺序与游戏内 Loader 的 Pump 一致。所以 <c>ctx.Native.Call</c> 之后调一次 Tick 回调就会执行。
             mod 回调里的异常照常由宿主记账；但与 Pump 不同，基础设施本身的异常会直接抛给测试，这是有意的。
             </summary>
         </member>
@@ -142,6 +158,30 @@
         </member>
         <member name="M:Yx.ModSdk.Testing.TestHost.InvokePostfix(System.String,System.String,System.Int32,System.Object,System.Object[],System.Object)">
             <summary>模拟被钩方法返回后的后置分发；返回后置处理器（可能改写过的）返回值。站点未登记时抛 InvalidOperationException。</summary>
+        </member>
+        <member name="M:Yx.ModSdk.Testing.TestHost.SetNative(System.String,System.String,System.Func{System.String,System.String})">
+            <summary>
+            模拟 mod 自带的原生库导出：之后所有 mod 的 <c>ctx.Native.IsAvailable(lib)</c> 都为 true（游戏里要在 manifest 的 natives 声明，这里省掉），
+            <c>ctx.Native.Call(lib, export, …)</c> 在下一次 <see cref="M:Yx.ModSdk.Testing.TestHost.Tick(System.Double)"/>（或 <see cref="M:Yx.ModSdk.Testing.TestHost.PumpNatives"/>）时交给 handler，返回值原样回调给 mod。
+            handler 抛异常时 mod 收到 <c>{"ok":false,"error":异常消息}</c>；调了没登记的导出同样收到 ok:false（和游戏里找不到导出一致）。
+            </summary>
+            <param name="lib">库名（manifest natives[].name）。</param>
+            <param name="export">导出名。</param>
+            <param name="handler">收输入 JSON、返回结果 JSON。</param>
+            <exception cref="T:System.ArgumentNullException">handler 为 null。</exception>
+            <exception cref="T:System.ObjectDisposedException">已经 Dispose。</exception>
+        </member>
+        <member name="M:Yx.ModSdk.Testing.TestHost.DeclareNative(System.String)">
+            <summary>只声明库、不给任何导出（测「库在但导出不存在」的降级）。见 <see cref="M:Yx.ModSdk.Testing.TestHost.SetNative(System.String,System.String,System.Func{System.String,System.String})"/>。</summary>
+        </member>
+        <member name="M:Yx.ModSdk.Testing.TestHost.PumpNatives">
+            <summary>
+            模拟一次 drain：取走排队的原生调用、交给假导出、把结果交回（回调排进任务队列，下一次 <see cref="M:Yx.ModSdk.Testing.TestHost.Tick(System.Double)"/> 执行）。
+            <see cref="M:Yx.ModSdk.Testing.TestHost.Tick(System.Double)"/> 会自动先调它，一般不用手动调。返回交回的条数。
+            </summary>
+        </member>
+        <member name="P:Yx.ModSdk.Testing.TestHost.NativeCalls">
+            <summary>到目前为止交给假导出的全部原生调用（按顺序），用来断言 mod 调了什么、传了什么。Dispose 后仍可读。</summary>
         </member>
         <member name="M:Yx.ModSdk.Testing.TestHost.Dispose">
             <summary>

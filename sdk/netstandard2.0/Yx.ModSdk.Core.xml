@@ -63,6 +63,30 @@
         <member name="T:Yx.Shared.ModHost">
             <summary>mod 生命周期宿主（主线程）：加载、回调保护、错误熔断、软停用、热重载。</summary>
         </member>
+        <member name="M:Yx.Shared.ModHost.Describe(System.Exception)">
+            <summary>
+            把异常格式化成一行可读文本。**保证永不抛出**：它被主循环、RunGuarded、各 API 的 catch 调用，
+            若它自己抛，就会把「一个 mod 的错误」升级成「主循环订阅被 UniRx 掐断、所有 mod 都不再运行」
+            （2026-09-22 实测：某异常取 Message / StackTrace 时在 ILRuntime 下抛空引用，全部 mod 失效）。
+            </summary>
+        </member>
+        <member name="M:Yx.Shared.ModHost.SafeHead(System.Exception)">
+            <summary>「类型名: 消息」，每一段单独兜底（ILRuntime 包装的异常取 Message 可能抛）。</summary>
+        </member>
+        <member name="M:Yx.Shared.ModHost.LoadOne(System.String,System.Func{Yx.Shared.ModRuntime,Yx.Shared.IModInstance})">
+            <summary>
+            只加载一个 mod（仍是 pending 才加载）。加载器按 mod 分别排队调用它：某个 mod 的加载若把调用中途打断
+            （2026-09-22 实测第三方 mod 在 ILRuntime 下出现过「异常没被 catch 接住、状态停在 pending」），
+            只影响它自己，后面的 mod 照常在各自的任务里加载。
+            </summary>
+        </member>
+        <member name="M:Yx.Shared.ModHost.CheckLoadInterrupted(System.String)">
+            <summary>
+            加载任务之后紧跟着调用：若它已经开始加载（generation &gt; 0）却仍停在 pending，
+            说明加载调用被 ILRuntime 中途打断、连 catch 都没进（例如类型解析失败）。把它标成失败并写清原因，
+            管理器 / 面板上就能看到，而不是一直静默 pending。
+            </summary>
+        </member>
         <member name="M:Yx.Shared.ModHost.RecordError(System.String,System.String,System.Exception)">
             <summary>不经 try/catch 的记账入口：调用方已自行捕获异常（如钩子分发），这里只记日志、错误预算与自动停用。</summary>
         </member>
@@ -71,6 +95,92 @@
         </member>
         <member name="M:Yx.Shared.ModHost.Call(Yx.Shared.ModRuntime,System.String,Yx.Shared.IModInstance,System.Action)">
             <summary>带实例身份校验的调用：若 rt.Instance 已不再是 expected（重入替换/停用），跳过。</summary>
+        </member>
+        <member name="T:Yx.Shared.NativeCall">
+            <summary>
+            一次原生调用（持有类）：mod 的回调放在字段里，不把委托直接塞进 CLR 泛型集合（ILRuntime 约束）。
+            结果到达后由宿主把 <see cref="M:Yx.Shared.NativeCall.Complete"/> 投递到主线程任务队列执行。
+            </summary>
+        </member>
+        <member name="M:Yx.Shared.NativeCall.Complete">
+            <summary>把结果交给 mod 的回调（主线程；异常由调用方的 RunGuarded 记账）。</summary>
+        </member>
+        <member name="T:Yx.Shared.NativeCallRegistry">
+            <summary>
+            原生库调用表（主线程）：mod 经 <c>ctx.Native.Call</c> 登记请求，宿主（agent）在 drain 时用 <see cref="M:Yx.Shared.NativeCallRegistry.TakeJson(System.String)"/> 取走，
+            在同一次主线程调用里执行原生导出，再用 <see cref="M:Yx.Shared.NativeCallRegistry.Deliver(System.Int32,System.String)"/> 交回结果。
+            声明表（哪个 mod 可以用哪些库）来自运行计划的 <c>natives</c>，不随停用清理；停用 / 热重载只丢掉该 mod 未完成的请求。
+            </summary>
+        </member>
+        <member name="F:Yx.Shared.NativeCallRegistry.AnyOwner">
+            <summary>声明给「所有 mod」的库（测试宿主用）。</summary>
+        </member>
+        <member name="F:Yx.Shared.NativeCallRegistry.MaxOutstanding">
+            <summary>排队 + 在途请求的上限：超过说明 mod 在刷请求或宿主没在取。</summary>
+        </member>
+        <member name="F:Yx.Shared.NativeCallRegistry.InitExport">
+            <summary>ABI 保留的导出名，mod 不能直接调。</summary>
+        </member>
+        <member name="M:Yx.Shared.NativeCallRegistry.Declare(System.String,System.String)">
+            <summary>登记某个 mod 声明的库名（运行计划里的 natives[].name）。重复登记无副作用。</summary>
+        </member>
+        <member name="M:Yx.Shared.NativeCallRegistry.SetDeclared(System.String,System.Collections.Generic.List{System.String})">
+            <summary>替换某个 mod 的声明（热重载时计划可能变了）。</summary>
+        </member>
+        <member name="M:Yx.Shared.NativeCallRegistry.IsValidExport(System.String)">
+            <summary>导出名：字母 / 下划线开头，只含字母数字下划线，最长 128。</summary>
+        </member>
+        <member name="M:Yx.Shared.NativeCallRegistry.Enqueue(System.String,System.String,System.String,System.String,System.Action{System.String})">
+            <summary>登记一次调用，返回请求 id。</summary>
+            <exception cref="T:System.ArgumentException">lib / export 为空或不合法，或 export 是 ABI 保留名。</exception>
+            <exception cref="T:System.ArgumentNullException">onResult 为 null。</exception>
+            <exception cref="T:System.InvalidOperationException">本 mod 没声明这个库，或未完成的请求超过上限。</exception>
+        </member>
+        <member name="M:Yx.Shared.NativeCallRegistry.TakeJson(System.String)">
+            <summary>
+            取走全部排队的请求（转入在途），返回给 agent 的 JSON：
+            <c>{"gameVersion":"…","calls":[{"id":1,"mod":"…","lib":"…","export":"…","input":"…"}]}</c>（input 是原样字符串）。
+            </summary>
+        </member>
+        <member name="M:Yx.Shared.NativeCallRegistry.Deliver(System.Int32,System.String)">
+            <summary>交回一次结果：返回对应的调用（结果已写进 Result），id 不在途（已被停用清掉 / 重复交付）时返回 null。</summary>
+        </member>
+        <member name="M:Yx.Shared.NativeCallRegistry.RemoveOwner(System.String)">
+            <summary>按 owner 丢掉排队与在途的请求（mod 停用 / 热重载）。回调不再执行。返回丢掉的条数。</summary>
+        </member>
+        <member name="M:Yx.Shared.NativeCallRegistry.ErrorJson(System.String)">
+            <summary><c>{"ok":false,"error":message}</c>。</summary>
+        </member>
+        <member name="T:Yx.Shared.RpcEntry">
+            <summary>
+            一个 mod 注册的 RPC 处理器（持有类）：把热更委托放进字段，不直接把委托当元素塞进 CLR 泛型集合
+            （与 <see cref="T:Yx.Shared.HookRegistry"/> 的 HookHandler 同一手法，满足 ILRuntime 约束）。
+            </summary>
+        </member>
+        <member name="T:Yx.Shared.RpcRegistry">
+            <summary>
+            mod 可注册的字符串 RPC 表：管理器经宿主 RPC 通道按 name 调到这里，处理器带 owner，停用 / 热重载时按 owner 清理。
+            内置 RPC（<c>yx.</c> / <c>placement.</c> / <c>state.</c> 等）由 <c>RpcDispatcher</c> 的 switch 先处理，
+            名字落到这张表来的都是 mod 自己注册的。仅主线程使用（与钩子表、服务表一致）。
+            </summary>
+        </member>
+        <member name="M:Yx.Shared.RpcRegistry.Register(System.String,System.String,System.Func{System.Collections.Generic.List{System.Object},System.Object})">
+            <summary>登记一个 RPC。名字全局唯一、不得以宿主保留前缀 <c>yx.</c> 开头；重复登记抛异常（消息里带已注册者的 owner）。</summary>
+            <exception cref="T:System.ArgumentException">name 为空。</exception>
+            <exception cref="T:System.ArgumentNullException">handler 为 null。</exception>
+            <exception cref="T:System.InvalidOperationException">name 以 yx. 开头，或已被占用。</exception>
+        </member>
+        <member name="M:Yx.Shared.RpcRegistry.TryInvoke(System.String,System.Collections.Generic.List{System.Object},System.Object@)">
+            <summary>找到就调用并把返回值给 <paramref name="result"/>、返回 true；没这个名字返回 false。处理器抛的异常照原样往外抛（由调用方 <c>RpcDispatcher</c> 接住转成错误响应）。</summary>
+        </member>
+        <member name="M:Yx.Shared.RpcRegistry.RemoveOwner(System.String)">
+            <summary>按 owner 注销（mod 停用 / 热重载时宿主调）。返回注销条数。</summary>
+        </member>
+        <member name="M:Yx.Shared.RpcRegistry.Names">
+            <summary>当前已注册的名字（诊断用）。</summary>
+        </member>
+        <member name="F:Yx.Shared.RuntimeModPlan.Natives">
+            <summary>manifest 里声明的原生库名（natives[].name）；路径只交给 agent，不进热更域。</summary>
         </member>
         <member name="F:Yx.Shared.RuntimePlan.PanelHotkey">
             <summary>打开 Loader 面板的热键（管理器设置里配，启动时生效）。</summary>
@@ -234,6 +344,24 @@
             <summary>一行中文摘要，适合直接写日志。</summary>
             <returns>形如「目标：方法 N 个，改写 M 处」，有放弃的方法或失败原因时附在后面。</returns>
         </member>
+        <member name="T:Yx.ModSdk.LocalPractice">
+            <summary>
+            本地练习场提供的只读会话服务。通过 ctx.Services 获取；未启用练习场时不存在。
+            回调只在 Unity 主线程调用，不持有游戏类型，Core 不依赖绑定层。
+            </summary>
+        </member>
+        <member name="M:Yx.ModSdk.LocalPractice.#ctor(System.Func{System.Boolean},System.Func{System.String})">
+            <summary>由练习场注册，ready 判断能否编辑，position 区分会话及编辑方。</summary>
+        </member>
+        <member name="M:Yx.ModSdk.LocalPractice.#ctor(System.Func{System.Boolean},System.Func{System.String},System.Func{System.String})">
+            <summary>策略数据以 JSON 跨服务传递，Core 不依赖游戏类型；回调只读当前对手快照。</summary>
+        </member>
+        <member name="P:Yx.ModSdk.LocalPractice.IsReady">
+            <summary>当前是否为受离线保护的本地备战界面。</summary>
+        </member>
+        <member name="P:Yx.ModSdk.LocalPractice.Position">
+            <summary>会话 / 编辑方标识；换边或重新进场后旧求解结果不能继续摆牌。</summary>
+        </member>
         <member name="T:Yx.ModSdk.ConfigRaiser">
             <summary>
             持有一个配置变更 raiser 的容器：ILRuntime 下把热更委托放进 CLR 泛型集合（Dictionary/List）
@@ -348,6 +476,9 @@
         <member name="P:Yx.ModSdk.ModContext.Services">
             <summary>跨 mod 共享对象（按类型全名登记）。实机：PASS（冒烟 S12）。</summary>
         </member>
+        <member name="P:Yx.ModSdk.ModContext.Rpc">
+            <summary>字符串 RPC：注册后管理器 / 开发者控制台可经宿主 RPC 通道按名字调到本 mod（返回值 JSON 序列化）。停用 / 热重载自动注销。</summary>
+        </member>
         <member name="P:Yx.ModSdk.ModContext.Events">
             <summary>游戏事件订阅：回合、战斗开始 / 结束、手牌变化、收发的协议消息。</summary>
         </member>
@@ -362,6 +493,15 @@
         </member>
         <member name="P:Yx.ModSdk.ModContext.Versions">
             <summary>SDK 版本与游戏版本。实机：PASS（09-19 冒烟 S24）。</summary>
+        </member>
+        <member name="P:Yx.ModSdk.ModContext.Native">
+            <summary>调用 mod 自带的原生库（manifest 的 <c>natives</c>），由 agent 代调、结果下一帧回调。见 <see cref="T:Yx.ModSdk.ModNative"/> 与 docs/dev/native-mods.md。</summary>
+        </member>
+        <member name="P:Yx.ModSdk.ModContext.Lang">
+            <summary>游戏当前界面语言，"zh" 或 "en"（跟随游戏设置）。mod 据此本地化自己的界面文案。</summary>
+        </member>
+        <member name="M:Yx.ModSdk.ModContext.T(System.String,System.String)">
+            <summary>按当前游戏语言选文案：英文时返回 <paramref name="en"/>，否则返回 <paramref name="zh"/>。mod 本地化的便捷写法。</summary>
         </member>
         <member name="M:Yx.ModSdk.ModContext.Guard(System.String,System.Action)">
             <summary>
@@ -502,6 +642,27 @@
             <typeparam name="T">服务类型。</typeparam>
             <param name="implementation">取到的服务对象；没有时为 null。</param>
             <returns>取到返回 true，没人注册返回 false。</returns>
+        </member>
+        <member name="T:Yx.ModSdk.ModRpc">
+            <summary>
+            ctx.Rpc：把本 mod 的函数注册成宿主 RPC，管理器 / 开发者控制台经 <c>launch.rpc(name, args)</c> 按名字调到这里。
+            处理器签名 <c>Func&lt;List&lt;object&gt;, object&gt;</c>：入参是 RPC 的 args 数组（元素为 JSON 基础类型：string / double /
+            bool / <c>List&lt;object&gt;</c> / <c>Dictionary&lt;string,object&gt;</c>），返回值会被序列化进响应的 <c>value</c>；
+            处理器里抛的异常会被宿主接住转成 <c>{"ok":false,"error":..}</c>。名字全局唯一、不能以 <c>yx.</c> 开头（宿主保留）；
+            也不要和内置 RPC（<c>placement.</c> / <c>state.</c> / <c>scene.</c> / <c>battle.</c> 等）重名——那些由宿主 switch 先处理，注册了也调不到。
+            停用 / 热重载时自动注销。主线程使用（RPC 分发在主线程）。
+            <example><code>
+            ctx.Rpc.Register("mymod.status", args =&gt; { var d = new Dictionary&lt;string,object&gt;(); d["ready"] = true; return d; });
+            </code></example>
+            </summary>
+        </member>
+        <member name="M:Yx.ModSdk.ModRpc.Register(System.String,System.Func{System.Collections.Generic.List{System.Object},System.Object})">
+            <summary>登记一个 RPC 处理器。</summary>
+            <param name="name">RPC 名字（建议用 <c>&lt;modid简称&gt;.&lt;动作&gt;</c>，如 <c>autopilot.observe</c>）；不能为空、不能以 <c>yx.</c> 开头。</param>
+            <param name="handler">处理器：收 args 数组、返回可 JSON 序列化的值；出错就抛异常。</param>
+            <exception cref="T:System.ArgumentException">name 为空。</exception>
+            <exception cref="T:System.ArgumentNullException">handler 为 null。</exception>
+            <exception cref="T:System.InvalidOperationException">name 以 yx. 开头，或已被（含本 mod 重复）注册。</exception>
         </member>
         <member name="T:Yx.ModSdk.NetHandler`1">
             <summary>
@@ -699,6 +860,43 @@
             没注册过这个 id、注册时撞车而未生效、或本来就没绑定时返回空串，不会是 null。
             </returns>
         </member>
+        <member name="T:Yx.ModSdk.ModNative">
+             <summary>
+             调用 mod 自带的原生库（<c>ctx.Native</c>，主线程）。热更域不能 P/Invoke，所以由游戏进程里的 agent 代为调用：
+             请求先排队，管理器下一次 drain（约每 0.3 秒）时交给 agent，agent 在 Unity 主线程上调原生导出，
+             结果在下一帧回调 <c>onResult</c>。从调用到回调大约 0.3~0.6 秒 + 原生函数本身的耗时。
+             <para>
+             库必须在 manifest.json 的 <c>natives</c> 里声明（<c>{"name":"echo","path":"native/YxNativeEcho.dll"}</c>），
+             导出约定见 <c>docs/dev/native-mods.md</c>：<c>byte* 导出(byte* utf8Json)</c> 返回 UTF-8 JSON，
+             由宿主调 <c>yxmod_free</c> 释放。导出在游戏主线程上执行，必须很快返回；耗时工作用 start / poll / cancel 三个导出在库自己的线程里做。
+             </para>
+             回调参数永远是一段 JSON 文本：库返回什么就是什么；宿主侧出错（找不到库 / 导出、加载失败、返回不是合法 JSON）时是
+             <c>{"ok":false,"error":"…"}</c>。mod 停用 / 热重载时还没回来的请求会被丢弃，回调不再执行。回调里抛的异常计入本 mod 的错误预算。
+             </summary>
+             <example>
+             <code>
+             if (ctx.Native.IsAvailable("echo"))
+                 ctx.Native.Call("echo", "echo", "{\"hello\":1}", OnEcho);
+            
+             void OnEcho(string json) { Context.Log.Info("echo: " + json); }
+             </code>
+             </example>
+        </member>
+        <member name="M:Yx.ModSdk.ModNative.IsAvailable(System.String)">
+            <summary>本 mod 能不能用这个库：manifest 里声明了、并且宿主支持原生调用（旧版管理器启动时为 false）。</summary>
+            <param name="lib">manifest <c>natives[].name</c>。</param>
+            <returns>能用返回 true；lib 为空返回 false。</returns>
+        </member>
+        <member name="M:Yx.ModSdk.ModNative.Call(System.String,System.String,System.String,System.Action{System.String})">
+            <summary>排队调用一次原生导出；结果在之后某一帧（主线程）回调。</summary>
+            <param name="lib">manifest <c>natives[].name</c>。</param>
+            <param name="export">导出函数名（字母 / 下划线开头，只含字母数字下划线）；<c>yxmod_init</c> / <c>yxmod_free</c> 由宿主保留。</param>
+            <param name="inputJson">传给导出的 JSON 文本（原样传递，宿主不校验）；null 按 <c>{}</c>。</param>
+            <param name="onResult">收到结果时回调，参数是 JSON 文本，见类说明。</param>
+            <exception cref="T:System.ArgumentException">lib / export 为空或不合法，或 export 是保留名。</exception>
+            <exception cref="T:System.ArgumentNullException">onResult 为 null。</exception>
+            <exception cref="T:System.InvalidOperationException">没有声明这个库（先用 <see cref="M:Yx.ModSdk.ModNative.IsAvailable(System.String)"/>），或未完成的请求超过 256 个。</exception>
+        </member>
         <member name="T:Yx.ModSdk.ModVersions">
             <summary>
             运行环境的版本（<c>ctx.Versions</c>）；本 mod 自己的版本是 <c>ctx.Version</c>。用来在游戏更新后做兼容判断或写进日志。
@@ -804,11 +1002,37 @@
             常量覆盖（ConstOverride）不在自动清理之列，用了就在这里 Disable()。这里抛出的异常只记 warn，不影响停用。
             </summary>
         </member>
+        <member name="T:Yx.ModSdk.Hosting.NativeBridge">
+            <summary>
+            原生库调用与 agent 之间的接缝（主线程）。游戏内由 Loader 的 <c>Bootstrap.NativeTake / NativeDeliver</c> 转进来：
+            agent 在每次 drain 的同一个主线程块里先 <see cref="M:Yx.ModSdk.Hosting.NativeBridge.Take"/> 取走请求、调原生导出，再 <see cref="M:Yx.ModSdk.Hosting.NativeBridge.DeliverBatch(System.String)"/> 交回结果。
+            结果不在交回时当场回调，而是投递到本 mod 的主线程任务队列，下一帧执行（与其它 mod 回调同一个时机，异常照常记账）。
+            测试宿主（Yx.ModSdk.Testing）走同一套入口。mod 作者不直接用它，用 <c>ctx.Native</c>。
+            </summary>
+        </member>
+        <member name="M:Yx.ModSdk.Hosting.NativeBridge.Take">
+            <summary>取走排队的请求（JSON，格式见 <see cref="M:Yx.Shared.NativeCallRegistry.TakeJson(System.String)"/>）。运行时没初始化时返回空请求表。</summary>
+        </member>
+        <member name="M:Yx.ModSdk.Hosting.NativeBridge.Deliver(System.Int32,System.String)">
+            <summary>交回一条结果。id 不在途（mod 已停用 / 热重载，或重复交付）时返回 false，结果丢弃。</summary>
+        </member>
+        <member name="M:Yx.ModSdk.Hosting.NativeBridge.DeliverBatch(System.String)">
+            <summary>
+            交回一批结果：<c>{"results":[{"id":1,"result":"&lt;原生库返回的 JSON 文本&gt;"}]}</c>。返回投递成功的条数。
+            </summary>
+            <exception cref="T:System.FormatException">不是合法 JSON 或缺 results 数组。</exception>
+        </member>
+        <member name="T:Yx.ModSdk.Hosting.NativeCompletion">
+            <summary>把一次原生调用的回调放到 mod 名下执行（带「原生回调 lib.export」的错误说明）。</summary>
+        </member>
         <member name="T:Yx.ModSdk.Hosting.SdkRuntime">
             <summary>
             运行时单例。Core 只依赖 BCL；游戏绑定层（Yx.ModSdk 的 GameRuntime.Install）与测试宿主（Yx.ModSdk.Testing）
             通过 HookInstaller / GameVersion 两个接缝接入。mod 作者一般不需要直接使用。
             </summary>
+        </member>
+        <member name="P:Yx.ModSdk.Hosting.SdkRuntime.Native">
+            <summary>原生库调用表（<c>ctx.Native</c> 的排队与在途请求；agent 经 <see cref="T:Yx.ModSdk.Hosting.NativeBridge"/> 取走 / 交回）。</summary>
         </member>
         <member name="P:Yx.ModSdk.Hosting.SdkRuntime.HookInstaller">
             <summary>钩子安装接缝：给站点做 IL 重写。游戏内由 GameRuntime.Install 设置；未设置时 ctx.Hooks 抛异常。</summary>
@@ -827,6 +1051,9 @@
         </member>
         <member name="P:Yx.ModSdk.Hosting.SdkRuntime.GameVersion">
             <summary>游戏版本；游戏内由 GameRuntime.Install 填，测试宿主可指定，未知为空串。</summary>
+        </member>
+        <member name="P:Yx.ModSdk.Hosting.SdkRuntime.Language">
+            <summary>游戏当前界面语言，归一为 "zh" / "en"（绑定层从 I2.Loc 读并设；默认 "zh"）。mod 经 <c>ModContext.Lang</c> / <c>T()</c> 用。</summary>
         </member>
         <member name="M:Yx.ModSdk.Hosting.SdkRuntime.ResetForTesting">
             <summary>测试宿主用：清空全部静态状态，让下一个 TestHost 重新 Initialize。</summary>

@@ -19,7 +19,7 @@ namespace MyMod
             // ctx 与 Context 是同一个对象：OnLoad 里用参数，其他回调里用 Context。
             _greetCount = ctx.Config.Bind("general", "greetCount", 1, "按热键时打招呼的次数");
             // 返回 false = 这个键和别的 mod / 面板热键冲突了，热键暂不生效（用户可以在管理器里改键）。
-            if (!ctx.Input.RegisterHotkey("greet", "F9", Greet)) ctx.Log.Warn("热键 F9 被占用，到管理器里给「greet」换一个键");
+            if (!ctx.Input.RegisterHotkey("greet", "Ctrl+Alt+H", Greet)) ctx.Log.Warn("热键 Ctrl+Alt+H 被占用，到管理器里给「greet」换一个键");
             ctx.Events.OnRoundStarted(OnRound);
             ctx.Log.Info("我的 Mod 已加载，SDK " + ctx.Versions.Sdk + "，游戏 " + ctx.Versions.Game);
         }
@@ -27,9 +27,11 @@ namespace MyMod
         void Greet()
         {
             int n = _greetCount.Value;
-            for (int i = 0; i < n; i++) Context.Log.Info("你好，弈仙牌！");
+            // ctx.T 按游戏语言选文案（游戏设成英语时返回第二个参数）。
+            string hello = Context.T("你好，弈仙牌！", "Hello, Yi Xian!");
+            for (int i = 0; i < n; i++) Context.Log.Info(hello);
 #if YX_GAME
-            Yx.ModSdk.Unity.Ui.Toast("你好，弈仙牌！");      // 游戏绑定层：只在游戏里可用，TestHost 下不编进来
+            Yx.ModSdk.Unity.Ui.Toast(hello);      // 游戏绑定层：只在游戏里可用，TestHost 下不编进来
 #endif
             Context.Log.Info("打招呼 x" + n.ToString(CultureInfo.InvariantCulture));
         }

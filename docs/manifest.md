@@ -39,6 +39,8 @@ mod 包根目录必须有 `manifest.json`，管理器加载前会按 schema 校�
 | `configSchema` | 否 | 相对路径（JSON Schema 子集，管理器生成表单；04 实现） |
 | `sandboxOnly` | 否 | `true` 时非 sandbox 模式启用是硬错误；默认 `false` |
 | `updateUrl` | 否 | 必须是 `https://` |
+| `libs` | 否 | 附带程序集（如 mod 自带的游戏绑定层）：`plugins/` 下的 `.dll` 相对路径数组，在 `entry` 之前按序加载 |
+| `natives` | 否 | 原生库（SDK 1.0.2 / 管理器 1.0.1 起）：`[{ "name": "solver", "path": "native/YxSolver.dll" }]`。`path` 必须是 `native/` 下的 `.dll` 相对路径（规则同 `entry`）；`name` 字母数字开头、只含字母数字与 `. _ -`、≤ 64 字符，在本 mod 内唯一（不分大小写）；只有代码 mod（有 `entry`）能声明。mod 经 `ctx.Native.Call(name, 导出名, json, 回调)` 调用，见 [native-mods.md](native-mods.md)。**声明了 natives 的 mod 在管理器里标成「原生代码」，安装时提示、启用前要用户确认** |
 
 `entry`、`entryType`、`sdkVersion` 三者：有任一个 `entry`/`entryType` 就必须三个都有（"代码 mod 必须声明 sdkVersion"）。没有 `entry` 的是纯资源 / 数据 mod（子项目 4/5）。
 
@@ -50,13 +52,16 @@ mod 包根目录必须有 `manifest.json`，管理器加载前会按 schema 校�
 
 ```
 com.example.demo/
- manifest.json
- icon.png 可选
- README.md
- plugins/Demo.dll entry 指向这里
- assets/... 资源替换（子项目 4，当前只参与冲突检测）
- data/... 数据（子项目 5，当前只参与冲突检测）
+  manifest.json
+  icon.png            可选
+  README.md
+  plugins/Demo.dll    entry 指向这里
+  native/Solver.dll   natives 指向这里（原生库，见 native-mods.md）
+  assets/...          资源替换（当前只参与冲突检测）
+  data/...            数据：参与冲突检测；原生库也用它放自带的数据文件
 ```
+
+`yx-patch pack` 打进包的是 `manifest.json`、`plugins/*.dll`、`assets/**`、`native/**`、`data/**`；manifest 的 `natives[].path` 在包里找不到时拒绝打包，`plugins/` 里的 DLL 比源码旧时也拒绝打包（提醒你先重新编译）。
 
 ## 解析与加载顺序
 
@@ -79,4 +84,4 @@ com.example.demo/
 
 ## 运行时拿到的信息
 
-游戏内 Loader 只收到运行计划里的 `id`、`version`、`entryType`、`config`、`data`（`RuntimeModPlan`）；`ctx.ModId` / `ctx.Version` 即来自这里。`name`、`author`、`description` 只在管理器界面使用。
+游戏内 Loader 只收到运行计划里的 `id`、`version`、`entryType`、`config`、`data`，有原生库时再加 `natives`（只有库名，供 `ctx.Native.IsAvailable` 使用）（`RuntimeModPlan`）；`ctx.ModId` / `ctx.Version` 即来自这里。`name`、`author`、`description` 只在管理器界面使用。

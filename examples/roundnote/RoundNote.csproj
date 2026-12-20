@@ -6,6 +6,8 @@
     <LangVersion>7.3</LangVersion>
     <DebugType>none</DebugType>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <!-- 不把 tests/bin 里的 netstandard 版 SDK DLL 当成候选引用（否则跑过 dotnet test 后游戏层构建会失败） -->
+    <EnableDefaultNoneItems>false</EnableDefaultNoneItems>
     <NoWarn>CS1701;CS1702</NoWarn>
     <OutputPath>plugins\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>

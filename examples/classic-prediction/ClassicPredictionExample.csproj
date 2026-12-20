@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-<PropertyGroup><TargetFramework>net40</TargetFramework><LangVersion>7.3</LangVersion><AssemblyName>ClassicPredictionExample</AssemblyName><EnableDefaultCompileItems>false</EnableDefaultCompileItems><OutputPath>plugins/</OutputPath><AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath><DefineConstants>YX_GAME</DefineConstants></PropertyGroup>
+<PropertyGroup><TargetFramework>net40</TargetFramework><LangVersion>7.3</LangVersion><AssemblyName>ClassicPredictionExample</AssemblyName><EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+<!-- 不把 tests/bin 里的 netstandard 版 SDK DLL 当成候选引用（否则跑过 dotnet test 后游戏层构建会失败） -->
+<EnableDefaultNoneItems>false</EnableDefaultNoneItems><OutputPath>plugins/</OutputPath><AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath><DefineConstants>YX_GAME</DefineConstants></PropertyGroup>
 <ItemGroup>
 <Compile Include="src/*.cs"/>
 <Reference Include="Yx.ModSdk.ClassicUi"><HintPath>../../sdk/net40/Yx.ModSdk.ClassicUi.dll</HintPath><Private>true</Private></Reference>

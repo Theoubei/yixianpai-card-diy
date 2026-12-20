@@ -1,6 +1,8 @@
 # SDK 参考
 
-命名空间：`Yx.ModSdk`（`YxMod`、`ModContext`、`GameScene`）、`Yx.ModSdk.Hooks`（`ModHooks`）、`Yx.ModSdk.Hosting`（`Topics`、`SdkRuntime`）、`Yx.ModSdk.Game`（GameAPI）、`Yx.ModSdk.Unity`（`Ui`、`SceneDetector`）、`Yx.Shared`（`ISubscription`、`HookContext`、`ModStates`）。示例都遵守 [ilruntime-rules.md](ilruntime-rules.md)。
+命名空间：`Yx.ModSdk`（`YxMod`、`ModContext`、`GameScene`）、`Yx.ModSdk.Hooks`（`ModHooks`）、`Yx.ModSdk.Hosting`（`Topics`、`SdkRuntime`）、`Yx.ModSdk.Game`（GameAPI、`CardUi`）、`Yx.ModSdk.Unity`（`Ui`、`UiKit`、`NativeUi`、`SceneDetector`）、`Yx.Shared`（`ISubscription`、`HookContext`、`ModStates`）。示例都遵守 [ilruntime-rules.md](ilruntime-rules.md)。
+
+> **SDK 1.0.2**：本仓库 `sdk/` 里的 DLL 与 MOD 管理器 1.0.1 及以后版本随附的游戏内运行时完全一致。标注「1.0.2 新增」的接口（`ctx.Lang` / `ctx.T`、`ctx.Rpc`、`ctx.Native`、`CardUi`、`NativeUi`、`Ui.ApplyFont`）在更早的管理器上不存在，用到它们的 mod 请让玩家先更新管理器。更新记录见 [CHANGELOG.md](../CHANGELOG.md)。
 
 ## 入口与生命周期
 
@@ -123,15 +125,61 @@ int runs = ctx.Data.Get<int>("runs", 0);
 ctx.Data.Set("runs", runs + 1);
 ```
 
+## `ctx.Lang` / `ctx.T`——跟随游戏语言（1.0.2 新增）
+
+- `string Lang`：游戏当前界面语言，`"zh"` 或 `"en"`（游戏设为英语时是 `"en"`，其它语言都是 `"zh"`）。
+- `string T(string zh, string en)`：英文时返回 `en`，否则返回 `zh`。界面文案、Toast、按钮文字都可以这么写。
+
+```csharp
+Ui.Toast(ctx.T("已加载", "Loaded"));
+```
+
+语言在游戏启动时确定，游戏里改语言后需重启游戏才会变化。测试里用 `SdkRuntime.Language = "en"` 切换（见 [testing.md](testing.md)）。
+
+## `ctx.Rpc`——按名字调到你的 mod（1.0.2 新增）
+
+`void Register(string name, Func<List<object>, object> handler)`：把一个函数注册成宿主 RPC，管理器的开发者工具可以按名字调到这里，用来做调试命令、外部自动化等。
+
+- 入参是 RPC 的参数数组，元素是 JSON 基础类型（`string` / `double` / `bool` / `List<object>` / `Dictionary<string, object>`）；返回值会被 JSON 序列化后返回给调用方。
+- 处理器里抛的异常会被宿主接住，调用方收到 `{"ok":false,"error":…}`。
+- 名字全局唯一，建议写成 `<mod 简称>.<动作>`；不能以 `yx.` 开头，也不要和内置 RPC（`placement.` / `state.` / `scene.` / `battle.` 等前缀）重名——内置的先处理，注册了也调不到。重名时抛 `InvalidOperationException`。
+- 停用 / 热重载时自动注销；在主线程执行。
+
+```csharp
+ctx.Rpc.Register("mymod.status", OnStatus);
+
+object OnStatus(List<object> args)
+{
+    var d = new Dictionary<string, object>();
+    d["ready"] = true;
+    return d;
+}
+```
+
+## `ctx.Native`——调用 mod 自带的原生库（1.0.2 新增）
+
+热更域里不能 P/Invoke、不能开线程。需要多线程计算或调现成的 C/C++ 库时，把它编译成原生 dll 放进 mod 的 `native/`，在 manifest 的 `natives` 里声明，然后：
+
+- `bool IsAvailable(string lib)`：manifest 声明了且当前管理器支持。
+- `void Call(string lib, string export, string inputJson, Action<string> onResult)`：排队调用导出函数，约 0.3~0.6 秒后在主线程回调，参数永远是 JSON 文本；宿主侧出错时是 `{"ok":false,"error":…}`。
+
+```csharp
+if (ctx.Native.IsAvailable("solver"))
+    ctx.Native.Call("solver", "solve_start", "{\"budget\":300000}", OnStarted);
+```
+
+声明了 `natives` 的 mod 在管理器里会标成「原生代码」，安装时提示、启用前需玩家确认。原生库的 ABI、写法和测试见 [native-mods.md](native-mods.md)。
+
 ## `ctx.Versions`
 
-`Sdk`（`SdkRuntime.SdkVersion`，当前 `"1.0.0"`）、`Game`（`Application.version`，测试宿主可指定，未知为空串）。
+`Sdk`（`SdkRuntime.SdkVersion`，接口级版本号，1.0.2 运行时仍报 `"1.0.0"`——判断新接口是否可用请直接按功能检测，例如 `ctx.Native.IsAvailable(...)`）、`Game`（`Application.version`，测试宿主可指定，未知为空串）。
 
 ## `Yx.ModSdk.Unity.Ui`（主线程）
 
 - `Toast(string)`：屏幕上方描边提示，2.5 s 后自动消失，新 Toast 替换旧的。实机 PASS。
 - `OutlinedLabel CreateLabel(name, anchor, pivot, position, size, fontSize, color, alignment)`：描边文本；`OutlinedLabel` 有 `SetText`/`SetVisible`/`SetPosition`/`Destroy`/`IsAlive`。找不到根 `Canvas` 返回 null。自己创建的界面对象在 `OnDisable` 里 `Destroy()`。
 - `FindRootCanvas()`、`FindFont()`（优先含中文字形的 TMP 字体）。
+- `ApplyFont(TextMeshProUGUI label)`（1.0.2 新增）：给自己建的 TMP 标签套上游戏字体；字体还没加载好时先用临时字体，稍后自动补上，避免早期创建的界面出现方块字。
 
 ## `Yx.ModSdk.Unity.UiKit`（主线程；待实机确认）
 
@@ -142,6 +190,28 @@ ctx.Data.Set("runs", runs + 1);
 - `UiButton`：`SetText` / `SetInteractable` / `IsAlive` / `GameObject`。`UiInput`：`Text` / `SetText` / `Show(text)`（用户正在输入时不覆盖）/ `IsFocused`。
 - 回调自动走 `ctx.Guarded`。`DestroyAll()` 销毁建过的全部面板——**在 `OnDisable` 里调**，热重载时宿主不会替你清界面。
 - 示例：`examples/roundnote/src/Game/NotePanel.cs`（最小）。
+
+## `Yx.ModSdk.Unity.NativeUi`（主线程；1.0.2 新增）
+
+不自己画按钮，而是**克隆游戏里现成的原生按钮**，自带游戏的贴图、字体、按压动画和音效。只用 UGUI 类型，不碰游戏热更类型。
+
+- `Button FindButton(Transform root, string name)`：在 `root` 子树里找一个按钮当模板；给了 `name` 优先精确匹配名字，否则返回第一个按钮；找不到返回 null。
+- `UiButton CloneButton(ModContext ctx, Button template, Transform parent, string text, string what, Action onClick)`：克隆到 `parent` 下，改成 `text`，点击走 `onClick`（自动经 `ctx.Guarded` 兜底，`what` 出现在错误日志里）。会剥掉原按钮的运行时监听；模板为空或克隆失败返回 null。克隆出来的对象由你负责在 `OnDisable` 里销毁。
+
+## `Yx.ModSdk.Game.CardUi`（主线程；需要 `refs/`；1.0.2 新增）
+
+用游戏自己的图鉴卡控件按卡牌 id 造一张原生外观的卡片，适合做牌库查阅、目标牌列表这类自绘界面。图鉴模式纯展示，不需要对局状态，任何界面都能用；返回的都是 `RectTransform` / `string` / `bool`，不暴露游戏类型。
+
+| 方法 | 说明 |
+|---|---|
+| `EnsureCardPool()` | 预热图鉴卡预制件池（异步）。建卡前调一次，重复调用无害 |
+| `bool CardExists(int cardId)` | 卡牌 id 是否存在 |
+| `string CardName(int cardId)` | 卡名（配置表原名）；id 无效返回空串 |
+| `RectTransform CreateCard(int cardId, RectTransform parent)` | 在 `parent` 下造一张卡；预制件池没就绪或 id 无效时返回 null，下一帧重试即可 |
+| `SetBadge(RectTransform cardRt, string key, string text)` | 在卡片右上角叠一个描边角标；同一个 `key` 复用同一个角标，只改文字不重建（不闪） |
+| `ClearBadge(RectTransform cardRt, string key)` | 移除某个 `key` 的角标 |
+
+`SetBadge` / `ClearBadge` 是纯 UGUI，也可以用在手牌的 `RectTransform` 上。
 
 ## `Yx.ModSdk.Unity.SceneDetector`
 

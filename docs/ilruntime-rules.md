@@ -204,3 +204,25 @@ SDK 没有 YX017 命中：数字拼接都带了 `InvariantCulture`。
 ## 还没有对应检查规则的实机坑
 
 - **`new string(char, int)` 调不了**（实测）：写在入口类的静态字段初始化里，结果静态构造函数抛异常、管理器报「创建实例失败：ILRuntimeException … at <入口类>..cctor()」，整个 mod 起不来。要重复字符用 `StringBuilder.Append(char)`。推论：**入口类（以及 `OnLoad` 会碰到的类）的静态字段初始化只放确定能跑的东西**——字面量、数组字面量、`new Color(...)` 这类已经实机跑过的；拿不准的放进方法里，出了错至少只坏一个功能，日志里也有上下文。
+
+## 值类型做键的 CLR 泛型集合：报错会被包成 TargetInvocationException（实测）
+
+热更域里调用 **AOT 没有实例化**的 CLR 泛型集合，抛的是 `ExecutionEngineException`：
+
+```
+Attempting to call method 'System.Collections.Generic.Dictionary`2[[System.Int64, ...]]'
+```
+
+但在热更域里它被包成 `TargetInvocationException`（消息只有一句
+`Exception has been thrown by the target of an invocation.`，**毫无信息**）。
+**排查时务必逐层展开 `InnerException`**——只看外层等于没打日志。`ctx.Log.Error(msg, ex)` 只附外层的「类型名: Message」，需要时自己把 `InnerException` 也拼进日志。
+
+已实证可用 / 不可用：
+
+| 集合 | 结果 |
+|---|---|
+| `Dictionary<int,int>` / `Dictionary<int,对象>` / `List<int>` | ✅ 游戏中大量使用，正常（`yx-patch check` 仍会报 YX014 warning，可接受） |
+| `Dictionary<string,…>` / `HashSet<string>` | ✅ 正常 |
+| `Dictionary<long,bool>` | ❌ `ExecutionEngineException` |
+
+真实案例：记牌器曾用 `Dictionary<long,bool>` 给「被拖着的牌」去重，一调就炸，导致整条持有牌统计路径挂掉、抽牌增量永远为 0。改成对一个小列表线性查找（牌最多几十张）即可。拿不准的值类型组合，优先改成 `int` / `string` 做键，或用引用类型包一层。

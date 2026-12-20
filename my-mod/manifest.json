@@ -7,5 +7,5 @@
   "sdkVersion": ">=1.0.0 <2.0.0",
   "entry": "plugins/MyMod.dll",
   "entryType": "MyMod.ModMain",
-  "provides": { "hotkeys": ["F9"] }
+  "provides": { "hotkeys": ["Ctrl+Alt+H"] }
 }

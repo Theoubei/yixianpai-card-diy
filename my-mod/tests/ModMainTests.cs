@@ -38,7 +38,7 @@ public class ModMainTests
         {
             ModMain mod = host.Load<ModMain>(Id, "0.1.0", config: Config(2));
             Assert.NotNull(mod);
-            Assert.Equal(1, host.PressHotkey("F9"));
+            Assert.Equal(1, host.PressHotkey("Ctrl+Alt+H"));
             Assert.Equal(2, host.Logs(Id).Count(l => l.Msg == "你好，弈仙牌！"));
             Assert.Contains(host.Logs(Id), l => l.Msg == "打招呼 x2");
         }
@@ -53,6 +53,23 @@ public class ModMainTests
             Assert.NotNull(mod);
             host.Publish(Topics.Round, 3);
             Assert.Contains(host.Logs(Id), l => l.Lvl == "debug" && l.Msg == "回合 3");
+        }
+    }
+
+    [Fact]
+    public void GreetsInEnglishWhenGameIsEnglish()
+    {
+        using (TestHost host = TestHost.Start())
+        {
+            SdkRuntime.Language = "en";
+            try
+            {
+                ModMain mod = host.Load<ModMain>(Id, "0.1.0");
+                Assert.NotNull(mod);
+                Assert.Equal(1, host.PressHotkey("Ctrl+Alt+H"));
+                Assert.Contains(host.Logs(Id), l => l.Msg == "Hello, Yi Xian!");
+            }
+            finally { SdkRuntime.Language = "zh"; }
         }
     }
 }

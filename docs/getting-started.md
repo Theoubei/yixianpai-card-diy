@@ -54,6 +54,7 @@ tools/yx-patch refs --game "<你的弈仙牌安装目录>" --out refs
 5. 测试：`dotnet test 你的目录/tests/...`（见 [testing.md](testing.md)）。
 6. 打包：`tools/yx-patch pack 你的目录` → 出 `dist/<id>-<version>.zip`。
 7. 装进游戏：在弈仙牌 MOD 管理器里把仓库目录加为「开发目录」，或直接安装那个 zip；**建议开沙箱模式**。
+8. 想让别人在管理器「浏览」页里一键安装：发 Release 并提交到在线清单，见 [publishing.md](publishing.md)。
 
 ## 接着读
 
@@ -63,3 +64,5 @@ tools/yx-patch refs --game "<你的弈仙牌安装目录>" --out refs
 - [manifest.md](manifest.md) —— `manifest.json` 每个字段。
 - [ilruntime-rules.md](ilruntime-rules.md) —— **务必读**：ILRuntime 下的写法禁区（不然会在游戏里静默出错）。
 - [testing.md](testing.md) —— 用 `TestHost` 在纯 .NET 下测你的 mod。
+- [native-mods.md](native-mods.md) —— 需要多线程 / 重计算时，把原生库随 mod 分发（`ctx.Native`）。
+- [publishing.md](publishing.md) —— 打包、发 Release、收录进 MOD 管理器的在线清单。

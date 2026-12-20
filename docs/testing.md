@@ -93,7 +93,7 @@ Assert.Contains(host.Events("configChanged"), e => (string)e["key"] == "count");
 
 ### `void Tick(double seconds = 0.016)`
 
-推进时钟并跑一帧：任务队列（`Post`、到期的 `Delay`、`EveryFrame`）→ `OnUpdate`，顺序与游戏内 `Pump` 一致。mod 回调的异常照常由宿主记账；基础设施自身的异常直接抛给测试。
+推进时钟并跑一帧：先把排队的 `ctx.Native.Call` 交给假导出（见 `SetNative`），再跑任务队列（`Post`、到期的 `Delay`、`EveryFrame`、原生回调）→ `OnUpdate`，顺序与游戏内 `Pump` 一致。mod 回调的异常照常由宿主记账；基础设施自身的异常直接抛给测试。
 
 ```csharp
 host.Tick(0.5);
@@ -168,6 +168,41 @@ Assert.Equal("skipped", result);
 Assert.Equal("r", host.InvokePostfix("CardPanel", "GetHandCards", 0, null, new object[0], "r"));
 ```
 
+### `void SetNative(string lib, string export, Func<string, string> handler)` / `void DeclareNative(string lib)`（1.0.2 新增）
+
+模拟 mod 自带的原生库（[native-mods.md](native-mods.md)）。`SetNative` 之后所有 mod 的 `ctx.Native.IsAvailable(lib)` 为 true（游戏里要在 manifest 的 `natives` 声明，这里省掉），
+`ctx.Native.Call(lib, export, …)` 在下一次 `Tick` 时交给 handler，返回值原样回调给 mod；handler 抛异常或导出没登记时 mod 收到 `{"ok":false,"error":…}`。
+`DeclareNative` 只声明库、不给导出（测「找不到导出」的降级）。
+
+### `int PumpNatives()` / `NativeCallRecord[] NativeCalls`（1.0.2 新增）
+
+`PumpNatives` 手动模拟一次转发（取走请求、交给假导出、交回结果；回调在下一次 `Tick` 执行），`Tick` 会自动先调它。
+`NativeCalls` 是交给假导出的全部调用（`Mod` / `Lib` / `Export` / `Input`），Dispose 后仍可读。
+
+```csharp
+host.SetNative("echo", "echo", input => "{\"ok\":true,\"echo\":" + input + "}");
+host.PressHotkey("Ctrl+Alt+E");
+host.Tick();
+Assert.Equal("echo", host.NativeCalls.Single().Export);
+```
+
+### 切换游戏语言（1.0.2 新增）
+
+`ctx.Lang` / `ctx.T` 读的是 `Yx.ModSdk.Hosting.SdkRuntime.Language`（`TestHost` 默认 `"zh"`）。测英文界面时在 `Start` 之后、`Load` 之前设置，并在测试结束时改回：
+
+```csharp
+using (TestHost host = TestHost.Start())
+{
+    SdkRuntime.Language = "en";
+    try
+    {
+        ModMain mod = host.Load<ModMain>(Id, "1.0.0");
+        Assert.Equal("Loaded", mod.Context.T("已加载", "Loaded"));
+    }
+    finally { SdkRuntime.Language = "zh"; }
+}
+```
+
 ## 常见断言
 
 | 想验证 | 写法 |
@@ -182,4 +217,5 @@ Assert.Equal("r", host.InvokePostfix("CardPanel", "GetHandCards", 0, null, new o
 
 ## 完整示例
 
-`sdk/Yx.ModSdk.Testing.Tests/`：`SampleMod.cs`（覆盖 `ModContext` 每个能力、按热更约束书写）、`BrokenMod.cs`、`TestHostTests.cs`（13 个用例）。跑：`dotnet test sdk/Yx.ModSdk.Testing.Tests`。模板生成的 `tests/ModMainTests.cs` 是精简版：加载并断言版本日志、`PressHotkey("F9")` 按配置次数打招呼、`Publish(Topics.Round, 3)` 写 debug 日志。
+- `my-mod/tests/ModMainTests.cs`：加载并断言版本日志、`PressHotkey("Ctrl+Alt+H")` 按配置次数打招呼、`Publish(Topics.Round, 3)` 写 debug 日志、`SdkRuntime.Language = "en"` 时输出英文。跑：`dotnet test my-mod/tests`。
+- `examples/roundnote/tests/`：纯 Core mod 的 Data/Hooks/Events 测试样例。
