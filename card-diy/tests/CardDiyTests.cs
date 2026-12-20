@@ -72,32 +72,34 @@ public class CardDiyTests
     [Fact]
     public void OfficialRichText_MatchesGameColors_AndSupportsHybridMode()
     {
-        // 官方 5 个彩色词条 + 其余词条仅加粗 + 自动染数值
+        // 官方 6 个彩色词条（含耗尽 #B21D81）+ 其余词条仅加粗 + 自动染攻/灵/剑数值（防不再自动染色）
         var autoCard = new DiyCard
         {
             StarLevel = 1,
             AutoColorNumbers = true,
             ActionAgain = false,
-            DescLv1 = "5攻，6防，获得2点灵气与3层剑意\n[消耗][持续][击伤][再次行动][成长][卦象]"
+            DescLv1 = "5攻，6防，防+8，获得2点灵气与3层剑意\n[消耗][持续][耗尽][击伤][再次行动][成长][卦象]"
         };
 
         string formatted = DiyRichText.FormatPreview(autoCard);
         Assert.Contains("<color=#9D1022>5</color>攻", formatted);
-        Assert.Contains("<color=#9A6212>6</color>防", formatted);
+        Assert.Contains("，6防，防+8，", formatted);
+        Assert.DoesNotContain("#9A6212", formatted);
         Assert.Contains("<color=#2C81BF>2</color>点灵气", formatted);
         Assert.Contains("<color=#CF3521>3</color>层剑意", formatted);
         Assert.Contains("<b><color=#B21D81>消耗</color></b>", formatted);
         Assert.Contains("<b><color=#B21D81>持续</color></b>", formatted);
+        Assert.Contains("<b><color=#B21D81>耗尽</color></b>", formatted);
         Assert.Contains("<b><color=#9D1022>击伤</color></b>", formatted);
         Assert.Contains("<b><color=#378E89>再次行动</color></b>", formatted);
         Assert.Contains("<b><color=#527E1D>成长</color></b>", formatted);
         Assert.Contains("<b>卦象</b>", formatted);
 
-        // 长短语加粗（最高 48 字符）
-        string boldLong = DiyRichText.FormatText("[每次攻击额外触发一次剑意加成]", false);
-        Assert.Equal("<b>每次攻击额外触发一次剑意加成</b>", boldLong);
+        // 取消 48 字符硬限：任意长度单行加粗正常生效
+        string boldLong = DiyRichText.FormatText("[每次攻击额外触发一次剑意加成并且如果本回合消耗过灵气则额外再触发一次剑意与星力效果]", false);
+        Assert.Equal("<b>每次攻击额外触发一次剑意加成并且如果本回合消耗过灵气则额外再触发一次剑意与星力效果</b>", boldLong);
 
-        // 关闭自动染数值后，普通文本中的「多5攻」保持黑字，仅显式 {攻:5} 着色（仿图二万法归灵剑）
+        // 关闭自动染数值后，普通文本中的「多5攻」与「耗尽灵气」保持黑字，仅显式 {攻:5} 着色
         var explicitCard = new DiyCard
         {
             StarLevel = 1,
@@ -106,6 +108,52 @@ public class CardDiyTests
         };
         string explicitOut = DiyRichText.FormatPreview(explicitCard);
         Assert.Equal("<color=#9D1022>5</color>攻\n耗尽灵气，每耗1点多5攻", explicitOut);
+
+        // 显式 {防:6} 仍然兼容，手动指定防御金棕色时生效
+        Assert.Equal("<color=#9A6212>6</color>防", DiyRichText.FormatText("{防:6}防", true));
+    }
+
+    [Fact]
+    public void RichText_CustomColors_MultiHit_AndSafeTmpTags()
+    {
+        // 自定义颜色加粗词条 [#HEX:词条] 与覆盖官方词条默认色
+        Assert.Equal(
+            "<b><color=#CF3521>剑意</color></b>与<b><color=#6A3AB2>星陨</color></b>与<b><color=#1E7B24>击伤</color></b>",
+            DiyRichText.FormatText("[#CF3521:剑意]与[#6a3ab2:星陨]与[#1E7B24：击伤]", true));
+
+        // 防止误吞普通冒号词条（非 #HEX 前缀不剥离前缀）
+        Assert.Equal("<b>击伤：使对手失去2点生命</b>", DiyRichText.FormatText("[击伤：使对手失去2点生命]", true));
+        Assert.Equal("<b>连击：每回合限1次</b>", DiyRichText.FormatText("[连击：每回合限1次]", true));
+
+        // 自定义花括号 {#HEX:任意文本}、短色码 #RGB 与扩展预设色名（不限 20 字符）
+        Assert.Equal(
+            "<color=#FF00AA>任意自定义长文本说明不会再被20字符硬上限截断</color>",
+            DiyRichText.FormatText("{#f0a:任意自定义长文本说明不会再被20字符硬上限截断}", true));
+        Assert.Equal(
+            "<color=#B21D81>耗尽</color>与<color=#1E7B24><b>青莲</b>剑诀</color>",
+            DiyRichText.FormatText("{紫:耗尽}与{#1E7B24:[青莲]剑诀}", true));
+        Assert.Equal(
+            "<b><color=#9D1022>5</color>攻</b>",
+            DiyRichText.FormatText("[{攻:5}攻]", false));
+        Assert.Equal(
+            "<color=#2B221B>5</color>攻",
+            DiyRichText.FormatText("{黑:5}攻", true));
+
+        // 多段攻击仅染攻击值不染段数，随机区间双染，不误染「攻2次」计数
+        Assert.Equal("<color=#9D1022>5</color>×2攻", DiyRichText.FormatText("5×2攻", true));
+        Assert.Equal("<color=#9D1022>4</color>~<color=#9D1022>8</color>攻", DiyRichText.FormatText("4~8攻", true));
+        Assert.Equal("连续攻2次，攻+<color=#9D1022>3</color>", DiyRichText.FormatText("连续攻2次，攻+3", true));
+
+        // 原生安全 TMP 标签支持（含游戏翻译表 <#B21D81>[耗尽]</color>）、显式色块内不被自动染色覆盖、未闭合自动补齐、非法标签安全转义
+        Assert.Equal("<color=#B21D81><b>耗尽</b></color>", DiyRichText.FormatText("<#B21D81>[耗尽]</color>", true));
+        Assert.Equal("<color=#6A3AB2>5攻自定义色</color>", DiyRichText.FormatText("<color=#6A3AB2>5攻自定义色", true));
+        Assert.Equal("生命＜50%时＜size=999＞无效＜/size＞", DiyRichText.FormatText("生命<50%时<size=999>无效</size>", true));
+
+        // 跨行未闭合方括号/花括号不会吞并下一行
+        Assert.Equal("未闭合[词条\n下一行<b><color=#B21D81>耗尽</color></b>", DiyRichText.FormatText("未闭合[词条\n下一行[耗尽]", true));
+
+        // 导入原版「耗尽」描述规整为 [耗尽]
+        Assert.Equal("造成5攻\n[耗尽]", DiyRichText.NormalizeImportedOfficialDesc("造成5攻\n<#B21D81>耗尽</color>"));
     }
 
     [Fact]

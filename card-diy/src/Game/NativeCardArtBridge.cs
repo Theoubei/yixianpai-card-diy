@@ -526,10 +526,11 @@ namespace CardDiy.Game
             try
             {
                 string plain = ConfigExtension.ParsePlainDescription(conf);
-                if (!string.IsNullOrEmpty(plain)) return plain;
+                if (!string.IsNullOrEmpty(plain))
+                    return DiyRichText.NormalizeImportedOfficialDesc(plain);
             }
             catch (Exception) { }
-            return conf.desc ?? "";
+            return DiyRichText.NormalizeImportedOfficialDesc(conf.desc ?? "");
         }
     }
 }

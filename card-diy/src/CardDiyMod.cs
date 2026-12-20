@@ -60,7 +60,7 @@ namespace CardDiy
             StartStudioBridge(ctx);
 #endif
 
-            ctx.Log.Info("卡牌 DIY 工作台 v0.4.2 已加载，当前卡库 " + _library.Count.ToString(CultureInfo.InvariantCulture) + " 张牌（按 F9 打开独立桌面窗）");
+            ctx.Log.Info("卡牌 DIY 工作台 v0.4.3 已加载，当前卡库 " + _library.Count.ToString(CultureInfo.InvariantCulture) + " 张牌（按 F9 打开独立桌面窗）");
         }
 
         public override void OnGameReady()

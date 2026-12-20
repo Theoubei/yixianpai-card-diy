@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>弈仙牌 · 卡牌 DIY 工作台 v0.4</title>
+<title>弈仙牌 · 卡牌 DIY 工作台 v0.4.3</title>
 <style>
   :root {
     --bg: #0b0f14;
@@ -214,6 +214,30 @@
   }
   .field input, .field select, .field textarea { width: 100%; }
   .chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .chip-dot {
+    display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    margin-right: 4px; vertical-align: middle; border: 1px solid rgba(255,255,255,0.28);
+  }
+  .color-tool {
+    display: flex; flex-direction: column; gap: 6px; padding: 7px 8px;
+    border-radius: 6px; background: #0d131a; border: 1px solid var(--border);
+  }
+  .color-tool-row { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+  .color-picker-input {
+    width: 32px; height: 26px; padding: 1px 2px; border-radius: 5px;
+    background: #090d12; border: 1px solid var(--border); cursor: pointer; flex-shrink: 0;
+  }
+  .color-hex-input {
+    width: 78px; padding: 3px 6px; font-size: 12px; font-family: Consolas, monospace;
+    text-transform: uppercase; flex-shrink: 0;
+  }
+  .swatch-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .swatch-btn {
+    width: 18px; height: 18px; padding: 0; border-radius: 50%;
+    border: 1.5px solid rgba(255,255,255,0.3); cursor: pointer; flex-shrink: 0;
+  }
+  .swatch-btn:hover { transform: scale(1.15); border-color: #fff; }
+  .swatch-btn.active { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(228,195,115,0.4); }
   .section-box {
     background: var(--surface-2); border: 1px solid var(--border); border-radius: 7px;
     padding: 9px 10px; display: flex; flex-direction: column; gap: 8px;
@@ -280,7 +304,7 @@
 <div class="app">
   <!-- 顶部栏 -->
   <div class="topbar">
-    <div class="brand">弈仙牌 · 卡牌 DIY 工作台 v0.4</div>
+    <div class="brand">弈仙牌 · 卡牌 DIY 工作台 v0.4.3</div>
     <div class="conn-badge">
       <span id="connDot" class="conn-dot"></span>
       <span id="connText">正在连接游戏...</span>
@@ -510,8 +534,8 @@
             <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
               <input id="fActionAgain" type="checkbox" style="width:auto" onchange="onBasicInput()" /> 自动附加「再次行动」
             </label>
-            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
-              <input id="fAutoColor" type="checkbox" style="width:auto" onchange="onBasicInput()" /> 自动按官方色染攻/防/灵/剑数值
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer" title="自动为攻、灵气、剑意数值按官方色着色；防御数值默认不自动染色（如需染色可用 {防:5} 或自定义色）">
+              <input id="fAutoColor" type="checkbox" style="width:auto" onchange="onBasicInput()" /> 自动按官方色染攻/灵/剑数值
             </label>
           </div>
 
@@ -539,21 +563,45 @@
               <span id="costSummaryBadge">三档灵气 0/0/0 · 耗血 0/0/0</span>
               <button class="sm" style="padding:2px 7px;font-size:11px" onclick="syncDescToAllStars()">文案同步到 1/2/3 级</button>
             </div>
-            <textarea id="fDesc" rows="5" placeholder="例如：{攻:5}攻&#10;耗尽灵气，每耗1点多5攻" oninput="onDescInput()"></textarea>
+            <textarea id="fDesc" rows="5" placeholder="例如：{攻:5}攻，6防&#10;[#CF3521:自定义机制]：获得{#2C81BF:2}点灵气&#10;[耗尽]" oninput="onDescInput()"></textarea>
             <div style="font-size:11px;color:var(--muted);line-height:1.45">
-              官方词条：<code>[消耗]</code> <code>[持续]</code> <code>[击伤]</code> <code>[再次行动]</code> <code>[成长]</code>；任意加粗：<code>[文字]</code>；显式数值：<code>{攻:5}</code> <code>{防:6}</code> <code>{灵:1}</code> <code>{剑:2}</code>
+              官方词条：<code>[消耗]</code> <code>[持续]</code> <code>[耗尽]</code> <code>[击伤]</code> <code>[再次行动]</code> <code>[成长]</code>；任意加粗：<code>[词条]</code>；自定义色：<code>[#色码:加粗词条]</code> / <code>{#色码:彩字}</code> / <code>{攻:5}</code> / <code>&lt;color=#色码&gt;字&lt;/color&gt;</code>（防御数值默认不自动染色）
+            </div>
+            <div class="chips" style="grid-template-columns:repeat(3,1fr)">
+              <button class="sm" onclick="insertSnippet('[消耗]')"><span class="chip-dot" style="background:#B21D81"></span>[消耗]</button>
+              <button class="sm" onclick="insertSnippet('[持续]')"><span class="chip-dot" style="background:#B21D81"></span>[持续]</button>
+              <button class="sm" onclick="insertSnippet('[耗尽]')"><span class="chip-dot" style="background:#B21D81"></span>[耗尽]</button>
+              <button class="sm" onclick="insertSnippet('[击伤]')"><span class="chip-dot" style="background:#9D1022"></span>[击伤]</button>
+              <button class="sm" onclick="insertSnippet('[再次行动]')"><span class="chip-dot" style="background:#378E89"></span>[再次行动]</button>
+              <button class="sm" onclick="insertSnippet('[成长]')"><span class="chip-dot" style="background:#527E1D"></span>[成长]</button>
             </div>
             <div class="chips" style="grid-template-columns:repeat(5,1fr)">
-              <button class="sm" onclick="insertSnippet('[消耗]')">[消耗]</button>
-              <button class="sm" onclick="insertSnippet('[持续]')">[持续]</button>
-              <button class="sm" onclick="insertSnippet('[击伤]')">[击伤]</button>
-              <button class="sm" onclick="insertSnippet('[再次行动]')">[再次行动]</button>
-              <button class="sm" onclick="insertSnippet('[成长]')">[成长]</button>
               <button class="sm" style="font-weight:700;color:var(--gold)" onclick="wrapOrInsertBold()" title="选中文字点此一键包上 [文字] 加粗">[加粗]</button>
-              <button class="sm" onclick="insertSnippet('{攻:5}攻')">{攻:5}攻</button>
-              <button class="sm" onclick="insertSnippet('{防:5}防')">{防:5}防</button>
-              <button class="sm" onclick="insertSnippet('{灵:1}灵气')">{灵:1}灵气</button>
-              <button class="sm" onclick="insertSnippet('{剑:2}剑意')">{剑:2}剑意</button>
+              <button class="sm" onclick="insertSnippet('{攻:5}攻')" title="显式攻色数值 #9D1022">{攻:5}攻</button>
+              <button class="sm" onclick="insertSnippet('{防:5}防')" title="显式防御金棕色数值 #9A6212（防御默认不自动染色）">{防:5}防</button>
+              <button class="sm" onclick="insertSnippet('{灵:1}灵气')" title="显式灵气蓝数值 #2C81BF">{灵:1}灵气</button>
+              <button class="sm" onclick="insertSnippet('{剑:2}剑意')" title="显式剑意朱红数值 #CF3521">{剑:2}剑意</button>
+            </div>
+            <div class="color-tool">
+              <div class="color-tool-row">
+                <input id="customColorPicker" class="color-picker-input" type="color" value="#9D1022" title="选择任意自定义颜色" oninput="onCustomColorPick(this.value)" />
+                <input id="customColorHex" class="color-hex-input" type="text" value="#9D1022" maxlength="9" title="十六进制色码（支持 #RGB / #RRGGBB / #RRGGBBAA）" oninput="onCustomColorHexInput(this.value)" />
+                <button class="sm" style="flex:1" onclick="wrapOrInsertCustomColor(false)" title="将选中文字套上 {#色码:文字}（不加粗），未选中则插入模板">套用彩字</button>
+                <button class="sm primary" style="flex:1" onclick="wrapOrInsertCustomColor(true)" title="将选中文字套上 [#色码:词条]（加粗自定义词条/机制），未选中则插入模板">加粗彩词条</button>
+              </div>
+              <div id="colorSwatches" class="swatch-row">
+                <span style="font-size:11px;color:var(--muted);margin-right:2px">快捷色：</span>
+                <button type="button" class="swatch-btn active" data-hex="#9D1022" style="background:#9D1022" title="攻 / 击伤红 (#9D1022)" onclick="selectCustomColor('#9D1022')"></button>
+                <button type="button" class="swatch-btn" data-hex="#CF3521" style="background:#CF3521" title="剑意朱红 (#CF3521)" onclick="selectCustomColor('#CF3521')"></button>
+                <button type="button" class="swatch-btn" data-hex="#B21D81" style="background:#B21D81" title="消耗 / 持续 / 耗尽紫 (#B21D81)" onclick="selectCustomColor('#B21D81')"></button>
+                <button type="button" class="swatch-btn" data-hex="#378E89" style="background:#378E89" title="再次行动青 (#378E89)" onclick="selectCustomColor('#378E89')"></button>
+                <button type="button" class="swatch-btn" data-hex="#527E1D" style="background:#527E1D" title="成长绿 (#527E1D)" onclick="selectCustomColor('#527E1D')"></button>
+                <button type="button" class="swatch-btn" data-hex="#1E7B24" style="background:#1E7B24" title="词缀翠绿 (#1E7B24)" onclick="selectCustomColor('#1E7B24')"></button>
+                <button type="button" class="swatch-btn" data-hex="#2C81BF" style="background:#2C81BF" title="灵气蓝 (#2C81BF)" onclick="selectCustomColor('#2C81BF')"></button>
+                <button type="button" class="swatch-btn" data-hex="#9A6212" style="background:#9A6212" title="防御金棕 (#9A6212)" onclick="selectCustomColor('#9A6212')"></button>
+                <button type="button" class="swatch-btn" data-hex="#6A3AB2" style="background:#6A3AB2" title="秘法紫 (#6A3AB2)" onclick="selectCustomColor('#6A3AB2')"></button>
+                <button type="button" class="swatch-btn" data-hex="#2B221B" style="background:#2B221B" title="羊皮纸墨黑 (#2B221B，可局部关闭自动上色)" onclick="selectCustomColor('#2B221B')"></button>
+              </div>
             </div>
           </div>
         </div>
@@ -1405,6 +1453,81 @@ function wrapOrInsertBold() {
     ta.focus();
     ta.selectionStart = start + 1;
     ta.selectionEnd = start + placeholder.length - 1;
+  }
+  onDescInput();
+}
+
+function normalizeCustomHex(raw) {
+  let s = String(raw || "").trim();
+  if (!s) return "";
+  if (s[0] !== "#") s = "#" + s;
+  if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+    return ("#" + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toUpperCase();
+  }
+  if (/^#[0-9a-fA-F]{4}$/.test(s)) {
+    return ("#" + s[1] + s[1] + s[2] + s[2] + s[3] + s[3] + s[4] + s[4]).toUpperCase();
+  }
+  if (/^#[0-9a-fA-F]{6}$/.test(s) || /^#[0-9a-fA-F]{8}$/.test(s)) {
+    return s.toUpperCase();
+  }
+  return "";
+}
+
+function syncColorSwatchActive(hex) {
+  const norm = (hex || "").toUpperCase();
+  document.querySelectorAll("#colorSwatches .swatch-btn").forEach(btn => {
+    btn.classList.toggle("active", (btn.dataset.hex || "").toUpperCase() === norm);
+  });
+}
+
+function selectCustomColor(hex) {
+  const norm = normalizeCustomHex(hex) || "#9D1022";
+  document.getElementById("customColorPicker").value = norm.slice(0, 7);
+  document.getElementById("customColorHex").value = norm;
+  syncColorSwatchActive(norm);
+}
+
+function onCustomColorPick(val) {
+  const norm = normalizeCustomHex(val) || "#9D1022";
+  document.getElementById("customColorHex").value = norm;
+  syncColorSwatchActive(norm);
+}
+
+function onCustomColorHexInput(val) {
+  const norm = normalizeCustomHex(val);
+  if (norm) {
+    document.getElementById("customColorPicker").value = norm.slice(0, 7);
+    syncColorSwatchActive(norm);
+  }
+}
+
+function wrapOrInsertCustomColor(asBoldKeyword) {
+  const hexInput = document.getElementById("customColorHex");
+  const picker = document.getElementById("customColorPicker");
+  const hex = normalizeCustomHex(hexInput ? hexInput.value : "") || normalizeCustomHex(picker ? picker.value : "") || "#9D1022";
+  if (hexInput) hexInput.value = hex;
+  if (picker) picker.value = hex.slice(0, 7);
+  syncColorSwatchActive(hex);
+
+  const open = asBoldKeyword ? "[" : "{";
+  const close = asBoldKeyword ? "]" : "}";
+  const prefix = open + hex + ":";
+  const ta = document.getElementById("fDesc");
+  const start = ta.selectionStart || 0;
+  const end = ta.selectionEnd || 0;
+  const selected = ta.value.slice(start, end);
+  if (selected.length > 0) {
+    const wrapped = prefix + selected + close;
+    ta.value = ta.value.slice(0, start) + wrapped + ta.value.slice(end);
+    ta.focus();
+    ta.selectionStart = ta.selectionEnd = start + wrapped.length;
+  } else {
+    const sample = asBoldKeyword ? "自定义词条" : "自定义彩字";
+    const snippet = prefix + sample + close;
+    ta.value = ta.value.slice(0, start) + snippet + ta.value.slice(end);
+    ta.focus();
+    ta.selectionStart = start + prefix.length;
+    ta.selectionEnd = start + prefix.length + sample.length;
   }
   onDescInput();
 }

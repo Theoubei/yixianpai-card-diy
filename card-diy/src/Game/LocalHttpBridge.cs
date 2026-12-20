@@ -387,7 +387,7 @@ namespace CardDiy.Game
 
                 if (c.Method == "GET" && path == "/api/ping")
                 {
-                    QueueJson(c, 200, "{\"ok\":true,\"version\":\"0.4.2\",\"port\":" + _port.ToString(CultureInfo.InvariantCulture) + "}");
+                    QueueJson(c, 200, "{\"ok\":true,\"version\":\"0.4.3\",\"port\":" + _port.ToString(CultureInfo.InvariantCulture) + "}");
                     return;
                 }
 
@@ -499,7 +499,7 @@ namespace CardDiy.Game
             List<string> images = DiyFileStorage.ListImageFileNames(folder);
 
             var sb = new StringBuilder(2048);
-            sb.Append("{\"ok\":true,\"version\":\"0.4.2\",\"selectedIndex\":");
+            sb.Append("{\"ok\":true,\"version\":\"0.4.3\",\"selectedIndex\":");
             sb.Append(_mod.Library.SelectedIndex.ToString(CultureInfo.InvariantCulture));
             sb.Append(",\"defaultAuthor\":");
             sb.Append(DiyCardJson.EscapeString(_mod.DefaultAuthor));
