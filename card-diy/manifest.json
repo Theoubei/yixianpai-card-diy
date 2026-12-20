@@ -1,9 +1,9 @@
 {
   "id": "com.cuanbei.carddiy",
   "name": "卡牌 DIY 编辑器",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "author": "Cuanbei",
-  "description": "独立桌面窗口卡牌 DIY 工作台 v0.4：5档官方品质（普通/能品/逸品/仙品/异画）、Spine及超凡至臻动效皮肤支持、分星级独立灵气与血耗、一键直出与批量动效GIF导出、同名防覆盖、输入法友好卡名与加粗词条。",
+  "description": "独立桌面窗口卡牌 DIY 工作台 v0.4.3：5档官方品质（普通/能品/逸品/仙品/异画）、Spine及超凡至臻动效皮肤、分星级独立灵气与血耗、一键与批量动效GIF导出、官方「耗尽」词条与自由自定义词条/颜色解析。",
   "sdkVersion": ">=1.0.0 <2.0.0",
   "entry": "plugins/CardDiy.dll",
   "entryType": "CardDiy.CardDiyMod",
