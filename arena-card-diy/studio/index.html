@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>练习场自定义卡牌工作台 · Arena Card DIY v0.5.2</title>
+<link rel="stylesheet" href="studio.css" />
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <span class="brand">⚔️ 练习场自定义卡牌工作台 v0.5.2</span>
+    <span id="arenaPill" class="pill off">练习场：检测中…</span>
+    <span id="refinedPill" class="pill warn" style="display:none;">
+      <span id="refinedPillText"></span>
+      <button class="xs danger" style="padding:1px 5px;" onclick="clearArenaRefined()" title="清空当前编辑方已炼化的灵植牌">清空</button>
+    </span>
+    <span id="cardDiyPill" class="pill off">CardDiy：检测中…</span>
+    <div class="spacer"></div>
+    <button class="ok sm" onclick="dealCurrent(1)">发1级</button>
+    <button class="ok sm" onclick="dealCurrent(2)">发2级</button>
+    <button class="ok sm" onclick="dealCurrent(3)">发3级</button>
+    <button class="blue sm" onclick="openArenaGallery()">自定义图鉴</button>
+    <button class="sm" onclick="hotRefreshArena()">热刷新</button>
+    <button class="primary sm" onclick="syncCardDiyLive()">从 CardDiy 同步</button>
+    <button class="sm" onclick="openJsonModal()">JSON</button>
+  </div>
+
+  <div class="main">
+    <!-- 左栏：卡库（支持多选/全选/反选批量删除） -->
+    <div class="col">
+      <div class="col-head">
+        <input id="libSearch" type="text" placeholder="搜索卡名 / ID…" style="flex:1;min-width:84px" oninput="renderLibrary()" />
+        <button class="primary sm" onclick="createCard()">+ 新建</button>
+        <button class="sm" onclick="duplicateCard()" title="复制当前牌">复制</button>
+        <button id="btnBatchMode" class="sm" onclick="toggleBatchMode()" title="批量选择与删除卡牌">管理</button>
+      </div>
+      <div id="batchBar" class="batch-bar">
+        <button class="xs" onclick="batchSelectAll()">全选</button>
+        <button class="xs" onclick="batchInvert()">反选</button>
+        <button class="xs" onclick="batchClear()">不选</button>
+        <div class="spacer"></div>
+        <button id="btnBatchDel" class="xs danger" onclick="batchDeleteSelected()">删除 (0)</button>
+      </div>
+      <div id="libList" class="col-body"></div>
+      <div class="col-head" style="border-top:1px solid var(--border);border-bottom:none;">
+        <button class="sm" style="flex:1" onclick="importLatestCardDiy()">导入最新 JSON</button>
+        <button class="sm" onclick="openCardDiyFolder('root')">打开目录</button>
+      </div>
+    </div>
+
+    <!-- 中栏：精简新人友好编辑器 -->
+    <div class="col">
+      <div class="col-head">
+        <div class="tabs">
+          <button id="tabBtnEffects" class="tab active" onclick="switchTab('effects')">⚔ 战斗效果</button>
+          <button id="tabBtnVisual" class="tab" onclick="switchTab('visual')">🎨 卡面与融合</button>
+        </div>
+        <div class="spacer"></div>
+        <label class="inline" style="cursor:pointer;font-size:12.5px;">
+          <input id="chkEnabled" type="checkbox" onchange="onFieldChange()" /> 启用到练习场
+        </label>
+        <span id="runtimeIdBadge" class="badge">#—</span>
+        <button class="xs danger" onclick="deleteCard()" title="删除当前选中的卡牌">删当前牌</button>
+      </div>
+
+      <div class="col-body">
+        <!-- Tab 1: 战斗效果 -->
+        <div id="tabEffects">
+          <div class="box" style="padding:9px 10px;">
+            <div class="inline" style="margin-bottom:8px;">
+              <span class="muted">星级：</span>
+              <div class="star-tabs">
+                <button id="starBtn1" class="star-tab active" onclick="switchStar(1)">1 级</button>
+                <button id="starBtn2" class="star-tab" onclick="switchStar(2)">2 级</button>
+                <button id="starBtn3" class="star-tab" onclick="switchStar(3)">3 级</button>
+              </div>
+              <button class="xs" onclick="copyCurrentStarToAll()">复制到三档</button>
+              <button class="xs primary" onclick="openTemplateModal()">✨ 套用模板库…</button>
+              <div class="spacer"></div>
+              <label class="inline" style="cursor:pointer;font-size:12px;">
+                <input id="chkAutoDesc" type="checkbox" onchange="onAutoDescToggle()" /> 自动生成描述
+              </label>
+            </div>
+
+            <div class="grid4" style="align-items:end;">
+              <div class="field"><label>灵气消耗</label><input id="inpStarAnima" type="number" min="0" max="99" onchange="onStarCostChange()" /></div>
+              <div class="field"><label>生命消耗</label><input id="inpStarHp" type="number" min="0" max="99" onchange="onStarCostChange()" /></div>
+              <div class="field">
+                <label>牌型</label>
+                <select id="selCardType" onchange="onFieldChange()">
+                  <option value="Normal">普通</option>
+                  <option value="Consume">消耗</option>
+                  <option value="Sustain">持续</option>
+                  <option value="Refine">炼化 (灵植)</option>
+                  <option value="Change">变化</option>
+                </select>
+              </div>
+              <div class="inline" style="justify-content:flex-end;padding-bottom:3px;">
+                <label class="inline" style="cursor:pointer;font-size:12px;"><input id="chkActionAgain" type="checkbox" onchange="onFieldChange()" /> 再动</label>
+                <button id="btnAdvCardMeta" class="xs" onclick="toggleAdvMeta()">⚙ 高级规则</button>
+              </div>
+            </div>
+
+            <div id="advMetaDrawer" class="drawer" style="display:none;">
+              <div class="grid3">
+                <div class="field"><label>蓄灵值 (0=无蓄灵)</label><input id="inpChargeQi" type="number" min="0" max="99" onchange="onPlanMetaChange()" /></div>
+                <div class="field"><label>耗尽次数 (0=不耗尽)</label><input id="inpExhaustUses" type="number" min="0" max="99" onchange="onPlanMetaChange()" /></div>
+                <div class="field">
+                  <label>活动/原生子类覆盖</label>
+                  <select id="selNativeSubcat" onchange="onFieldChange()">
+                    <option value="0">跟随外观</option>
+                    <option value="8">甜粽 (8)</option>
+                    <option value="9">咸粽 (9)</option>
+                    <option value="15">马牌 (15)</option>
+                    <option value="10">融汇 (10)</option>
+                    <option value="7">转换 (7)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="inline" style="margin-top:7px;">
+                <label class="inline" style="cursor:pointer;font-size:12px;"><input id="chkLianBeng" type="checkbox" onchange="onPlanMetaChange()" /> 视作「崩拳·连」顺延附魔</label>
+                <label class="inline" style="cursor:pointer;font-size:12px;"><input id="chkPassiveCard" type="checkbox" onchange="onPlanMetaChange()" /> 纯被动牌（放入卡组即生效）</label>
+              </div>
+            </div>
+          </div>
+
+          <div id="starFallbackBanner" class="fallback-banner">
+            <span id="starFallbackText"></span>
+            <button class="xs blue" onclick="cloneFallbackIntoCurrentStar()">复制低星级到此星级编辑</button>
+          </div>
+
+          <!-- 3 大清爽子页签 -->
+          <div class="subtabs">
+            <button id="subBtnPlay" class="subtab active" onclick="switchSubTab('play')">⚔ 出牌效果 <span id="cntPlay" class="badge">0</span></button>
+            <button id="subBtnSustain" class="subtab" onclick="switchSubTab('sustain')">🔄 持续 / 特定牌联动 <span id="cntSustain" class="badge">0</span></button>
+            <button id="subBtnOpen" class="subtab" onclick="switchSubTab('opening')">🌅 开局 / 炼化(灵植) <span id="cntOpen" class="badge">0</span></button>
+          </div>
+
+          <!-- 子页签 1：出牌即时效果 -->
+          <div id="subTabPlay">
+            <div class="box">
+              <div class="add-bar">
+                <button class="xs primary" onclick="addStepTo('onPlay','attack')">+ 攻击</button>
+                <button class="xs blue" onclick="addStepTo('onPlay','def')">+ 加防</button>
+                <button class="xs" onclick="addStepTo('onPlay','anima')">+ 灵气</button>
+                <button class="xs" onclick="addStepTo('onPlay','buff')">+ Buff / 负面</button>
+                <button class="xs purple" onclick="addStepTo('onPlay','if')">+ 条件 IF</button>
+                <div class="more-wrap">
+                  <button id="btnMoreBlocks" class="xs teal" onclick="toggleMoreMenu(event)">+ 成长 / 跳格 / 更多 ▾</button>
+                  <div id="moreMenu" class="more-menu">
+                    <div class="more-grp">成长与资源</div>
+                    <div class="more-grid">
+                      <button class="xs ok" onclick="pickMore('growth')">🌱 本牌成长 (+N)</button>
+                      <button class="xs" onclick="pickMore('heal')">❤ 恢复生命</button>
+                      <button class="xs" onclick="pickMore('direct_damage')">🩸 失去生命/造伤</button>
+                      <button class="xs danger" onclick="pickMore('lose_hp_max_hp')">🔥 减生命及上限</button>
+                      <button class="xs primary" onclick="pickMore('card_atk_mod')">⚡ 本牌攻修正/转化</button>
+                      <button class="xs" onclick="pickMore('max_hp')">♥ 生命上限</button>
+                      <button class="xs" onclick="pickMore('tipo')">💪 体魄</button>
+                      <button class="xs" onclick="pickMore('max_tipo')">体魄上限</button>
+                      <button class="xs" onclick="pickMore('action_again')">⚡ 再次行动</button>
+                    </div>
+                    <div class="more-grp">跳格 / 控制 / 负面联动</div>
+                    <div class="more-grid">
+                      <button class="xs teal" onclick="pickMore('jump_slot')">⏩ 跳至第N张 / 上下张</button>
+                      <button class="xs danger" onclick="pickMore('skip_turn')">🧊 停回合(定魂)</button>
+                      <button class="xs teal" onclick="pickMore('transfer_buff')">🔄 转移 Buff/负面</button>
+                      <button class="xs" onclick="pickMore('halve_debuffs')">✂ 负面减半</button>
+                      <button class="xs" onclick="pickMore('cleanse_debuff')">清除负面</button>
+                      <button class="xs" onclick="pickMore('remove_buff')">移除指定Buff</button>
+                      <button class="xs" onclick="pickMore('action_again_cap')">🐉 再动上限+N</button>
+                      <button class="xs" onclick="pickMore('debuff_potency')">⚖ 虚弱/破绽%</button>
+                    </div>
+                    <div class="more-grp">附魔 / 流程 / 特殊</div>
+                    <div class="more-grid">
+                      <button class="xs blue" onclick="pickMore('enchant_next')">✨ 下张牌附魔</button>
+                      <button class="xs purple" onclick="pickMore('enchant_next_attack')">🎯 下次攻击附带</button>
+                      <button class="xs blue" onclick="pickMore('stat_alias')">💧 属性视为Buff</button>
+                      <button class="xs ok" onclick="pickMore('cost_sub')">🌿 耗灵改耗资源</button>
+                      <button class="xs purple" onclick="pickMore('add_trigger')">⏱ 限时/持续触发</button>
+                      <button class="xs" onclick="pickMore('spend')">💎 消耗资源分支</button>
+                      <button class="xs ok" onclick="pickMore('repeat')">🔁 重复 N 次</button>
+                      <button class="xs" onclick="pickMore('reverse_order')">反转顺序</button>
+                      <button class="xs" onclick="pickMore('swap_cards')">交换牌位</button>
+                      <button class="xs" onclick="pickMore('add_xingwei')">加星位</button>
+                      <button class="xs" onclick="pickMore('upgrade_deck_card')">升级牌</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div id="onPlayList"></div>
+            </div>
+          </div>
+
+          <!-- 子页签 2：持续 / 特定牌联动 / 高级修改器 -->
+          <div id="subTabSustain" style="display:none;">
+            <div class="box">
+              <div class="box-title">
+                <span>🔄 持续 / 被动触发器（使用特定牌、回合、受伤、击伤）</span>
+                <div class="inline">
+                  <button class="xs ok" onclick="addTrigger('before_card','猫')">+ 使用特定牌时</button>
+                  <button class="xs" onclick="addTrigger('after_card','')">+ 出牌后</button>
+                  <button class="xs" onclick="addTrigger('turn_start','')">+ 每回合</button>
+                  <button class="xs" onclick="addTrigger('on_hit','')">+ 受伤/击伤</button>
+                </div>
+              </div>
+              <div id="triggersList"></div>
+            </div>
+
+            <div class="box">
+              <div class="box-title">
+                <span>⚡ 持续属性 / Buff 增益加成（每次获得某属性时多加 N）</span>
+                <div class="inline">
+                  <button class="xs" onclick="addModifier('tipo',16)">+ 体魄加成</button>
+                  <button class="xs" onclick="addModifier('buff',16)">+ Buff加成</button>
+                  <button class="xs" onclick="addModifier('def',0)">+ 加防加成</button>
+                </div>
+              </div>
+              <div id="modifiersList"></div>
+            </div>
+
+            <div class="box" style="padding:8px 10px;">
+              <div class="inline" style="justify-content:space-between;cursor:pointer;" onclick="toggleAdvRules()">
+                <span style="font-weight:700;color:var(--purple);">⚙ 高级规则：条件免耗 / 效果替换 / 虚弱破绽倍率 <span id="cntAdvRules" class="badge">0</span></span>
+                <span id="advRulesArrow" class="muted">展开 ▾</span>
+              </div>
+              <div id="advRulesBody" style="display:none;margin-top:9px;">
+                <div class="inline" style="justify-content:space-between;margin-bottom:6px;">
+                  <span class="muted">💧 条件免耗（满足条件不耗灵气/生命/不消耗此牌）</span>
+                  <div class="inline">
+                    <button class="xs blue" onclick="addCostWaive('anima')">+ 免耗灵气</button>
+                    <button class="xs blue" onclick="addCostWaive('hp')">+ 免耗生命</button>
+                    <button class="xs purple" onclick="addCostWaive('card_consume')">+ 不消耗/不耗尽</button>
+                  </div>
+                </div>
+                <div id="costWaivesList" style="margin-bottom:10px;"></div>
+
+                <div class="inline" style="justify-content:space-between;margin-bottom:6px;">
+                  <span class="muted">✨ 持续效果替换器（将获得防御/Buff/受负面替换为另一效果）</span>
+                  <div class="inline">
+                    <button class="xs purple" onclick="addReplace('buff',2)">+ Buff替换为</button>
+                    <button class="xs purple" onclick="addReplace('def',0)">+ 加防替换为</button>
+                    <button class="xs purple" onclick="addReplace('debuff_any',0)">+ 负面替换为</button>
+                    <button class="xs purple" onclick="addReplace('play_card',0)">+ 出牌替换为</button>
+                  </div>
+                </div>
+                <div id="replacesList" style="margin-bottom:10px;"></div>
+
+                <div class="inline" style="justify-content:space-between;margin-bottom:6px;">
+                  <span class="muted">⚖ 虚弱 / 破绽倍率增减（正数提升%、负数降低%）</span>
+                  <div class="inline">
+                    <button class="xs danger" onclick="addPotency('enemy','pozhan',20)">+ 敌方破绽+20%</button>
+                    <button class="xs danger" onclick="addPotency('enemy','xuruo',20)">+ 敌方虚弱+20%</button>
+                    <button class="xs ok" onclick="addPotency('self','xuruo',-20)">+ 自身虚弱-20%</button>
+                  </div>
+                </div>
+                <div id="potenciesList"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 子页签 3：开局 / 炼化 -->
+          <div id="subTabOpening" style="display:none;">
+            <div class="box">
+              <div class="box-title">
+                <span>🌅 [开局] 效果（放入卡组后，对局开局原生亮牌触发）</span>
+                <div class="inline">
+                  <button class="xs primary" onclick="addStepTo('onOpening','buff')">+ Buff/负面</button>
+                  <button class="xs blue" onclick="addStepTo('onOpening','def')">+ 加防</button>
+                  <button class="xs" onclick="addStepTo('onOpening','anima')">+ 灵气</button>
+                  <button class="xs" onclick="addStepTo('onOpening','direct_damage')">+ 直伤</button>
+                  <button class="xs purple" onclick="addStepTo('onOpening','if')">+ IF</button>
+                </div>
+              </div>
+              <div id="onOpeningList"></div>
+            </div>
+
+            <div class="box">
+              <div class="box-title">
+                <span>🌿 [炼化] 效果（灵植牌模式：备战期炼化后本场开局自动触发）</span>
+                <div class="inline">
+                  <button class="xs ok" onclick="addStepTo('onRefine','buff')">+ Buff/负面</button>
+                  <button class="xs blue" onclick="addStepTo('onRefine','def')">+ 加防</button>
+                  <button class="xs" onclick="addStepTo('onRefine','anima')">+ 灵气</button>
+                  <button class="xs" onclick="addStepTo('onRefine','max_hp')">+ 生命上限</button>
+                  <button class="xs" onclick="addStepTo('onRefine','direct_damage')">+ 直伤</button>
+                </div>
+              </div>
+              <div class="muted" style="margin-bottom:6px;">仅当此处配置了炼化积木或牌型为「炼化 (灵植)」时，备战期炼化此牌才会记录开局生效；普通/持续牌被手动炼化弃牌不会误触发。</div>
+              <div id="onRefineList"></div>
+            </div>
+          </div>
+
+          <!-- 卡面描述（紧凑富文本工具栏） -->
+          <div class="box">
+            <div class="box-title">
+              <span>当前星级卡面描述</span>
+              <div class="inline">
+                <button id="btnColorTool" class="xs" onclick="toggleColorTool()">🎨 自定义彩字</button>
+                <label class="inline" style="cursor:pointer;font-size:12px;font-weight:400;">
+                  <input id="chkAutoColor" type="checkbox" onchange="onFieldChange()" /> 自动染攻/灵/剑意数值
+                </label>
+              </div>
+            </div>
+            <div class="rich-toolbar">
+              <button class="xs" onclick="insertToken('[消耗]')"><span class="chip-dot" style="background:#B21D81"></span>[消耗]</button>
+              <button class="xs" onclick="insertToken('[持续]')"><span class="chip-dot" style="background:#B21D81"></span>[持续]</button>
+              <button class="xs" onclick="insertToken('[耗尽]')"><span class="chip-dot" style="background:#B21D81"></span>[耗尽]</button>
+              <button class="xs" onclick="insertToken('[击伤]')"><span class="chip-dot" style="background:#B21D81"></span>[击伤]</button>
+              <button class="xs" onclick="insertToken('[再次行动]')"><span class="chip-dot" style="background:#B21D81"></span>[再动]</button>
+              <button class="xs" onclick="insertToken('[成长]')"><span class="chip-dot" style="background:#2A8F4A"></span>[成长]</button>
+              <button class="xs" onclick="insertToken('[先机]')">[先机]</button>
+              <button class="xs" onclick="insertToken('[后招]')">[后招]</button>
+              <button class="xs btn-bold-wrap" onclick="wrapSelectionBold()">[加粗] Ctrl+B</button>
+            </div>
+            <div id="colorToolPanel" class="color-tool" style="display:none;">
+              <div class="color-tool-row">
+                <input id="inpCustomColor" class="color-picker-input" type="color" value="#9D1022" />
+                <input id="inpCustomColorHex" class="color-hex-input" type="text" value="#9D1022" maxlength="7" />
+                <button class="xs" onclick="applyCustomColorWrap(false)">套用彩字</button>
+                <button class="xs primary" onclick="applyCustomColorWrap(true)">加粗彩词条</button>
+                <div id="colorSwatchRow" class="inline"></div>
+              </div>
+            </div>
+            <textarea id="txtStarDesc" rows="3" style="width:100%;resize:vertical;" oninput="onDescInput()" onkeydown="onDescKeyDown(event)"></textarea>
+          </div>
+        </div>
+
+        <!-- Tab 2: 卡面外观与两卡融合（完整对齐 CardDiy v0.5.0） -->
+        <div id="tabVisual" style="display:none;">
+          <div class="box">
+            <div class="box-title">基础卡面属性</div>
+            <div class="grid3">
+              <div class="field"><label>卡名（卡面竖排显示前 6 字）</label><input id="inpName" type="text" maxlength="32" oninput="onFieldChange()" /></div>
+              <div class="field">
+                <label>卡面样式</label>
+                <select id="selCardKind" onchange="onCardKindChange()">
+                  <option value="Normal">普通卡牌</option>
+                  <option value="Dream">梦境卡（DreamCardUI）</option>
+                </select>
+              </div>
+              <div class="field"><label>作者署名</label><input id="inpAuthor" type="text" maxlength="24" oninput="onFieldChange()" /></div>
+              <div class="field">
+                <label>境界</label>
+                <select id="selRealm" onchange="onFieldChange()">
+                  <option value="LianQi">炼气</option><option value="ZhuJi">筑基</option><option value="JinDan">金丹</option>
+                  <option value="YuanYing">元婴</option><option value="HuaShen">化神</option><option value="FanXu">返虚</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>门派</label>
+                <select id="selSect" onchange="onFieldChange()">
+                  <option value="None">无门派</option><option value="YunLingJianZong">云灵剑宗</option>
+                  <option value="QiXingGe">七星阁</option><option value="WuXingDaoMeng">五行道盟</option><option value="DuanXuanZong">锻玄宗</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>副职</label>
+                <select id="selCareer" onchange="onFieldChange()">
+                  <option value="None">无副职</option><option value="LianDanShi">炼丹师</option><option value="FuZhouShi">符咒师</option>
+                  <option value="QinShi">琴师</option><option value="HuaShi">画师</option><option value="ZhenFaShi">阵法师</option>
+                  <option value="LingZhiShi">灵植师</option><option value="MingLiShi">命理师</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>品质与流光</label>
+                <select id="selQuality" onchange="onFieldChange()">
+                  <option value="Normal">普通</option><option value="NengPin">能品（边框流光）</option>
+                  <option value="YiPin">逸品（边框+全卡流光）</option><option value="XianPin">仙品（仙品流光）</option><option value="YiHua">异画（异画流光）</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>外观子类</label>
+                <select id="selSubcat" onchange="onFieldChange()">
+                  <option value="None">常规</option><option value="JiYuan">机缘</option><option value="Artifact">法宝</option>
+                  <option value="Pet">灵宠</option><option value="MiShu">秘术</option><option value="Growth">成长</option><option value="Dream">梦境</option>
+                </select>
+              </div>
+              <div class="field"><label>备注</label><input id="inpNotes" type="text" oninput="onFieldChange()" /></div>
+            </div>
+          </div>
+
+          <div class="box">
+            <div class="box-title">
+              <span>🔀 两卡融合（同步 CardDiy v0.5.0 原生斜切双立绘）</span>
+              <div class="inline">
+                <label class="inline" style="cursor:pointer;font-weight:400;"><input id="chkFusion" type="checkbox" onchange="onFusionToggle()" /> 开启两卡融合</label>
+                <button id="btnSwapFusion" class="xs purple" style="display:none;" onclick="swapFusionArts()">⇄ 对调 A↔B</button>
+                <button id="btnResetSplit" class="xs" style="display:none;" onclick="resetFusionSplit()">↺ 重置斜切</button>
+              </div>
+            </div>
+            <div id="fusionControls" style="display:none;margin-bottom:8px;">
+              <div class="grid2">
+                <div class="field">
+                  <label>斜切角度 (-90° ~ 90°，默认 20°)：<b id="lblSplitAngle">20°</b></label>
+                  <input id="inpSplitAngle" type="range" min="-90" max="90" step="1" value="20" oninput="onFusionSlider()" />
+                </div>
+                <div class="field">
+                  <label>切线偏移 (-50% ~ 50%，0 居中)：<b id="lblSplitOffset">0%</b></label>
+                  <input id="inpSplitOffset" type="range" min="-50" max="50" step="1" value="0" oninput="onFusionSlider()" />
+                </div>
+              </div>
+            </div>
+            <div id="artSlotAContainer"></div>
+            <div id="artSlotBContainer" style="display:none;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);"></div>
+            <input id="fileImgA" type="file" accept=".png,image/png" style="display:none" onchange="onUploadPngFile(this,'a')" />
+            <input id="fileImgB" type="file" accept=".png,image/png" style="display:none" onchange="onUploadPngFile(this,'b')" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右栏：真机 1:1 预览与快捷操作 -->
+    <div class="col">
+      <div class="col-head">
+        <span style="font-weight:700;color:var(--accent);">真机 1:1 预览</span>
+        <div class="spacer"></div>
+        <label class="inline" style="cursor:pointer;font-size:12px;"><input id="chkTrio" type="checkbox" onchange="requestPreview()" /> 三连图</label>
+        <button class="xs" onclick="requestPreview()">刷新</button>
+      </div>
+      <div class="col-body">
+        <div id="previewStage" class="preview-stage"><div class="preview-empty">等待真机预览…</div></div>
+        <div id="previewWarn" class="muted" style="margin-top:5px;color:var(--warn);"></div>
+        <div style="display:flex;flex-direction:column;gap:7px;margin-top:9px;">
+          <button class="primary" style="padding:9px;" onclick="saveCurrent(true)">💾 保存并热刷新到练习场 (Ctrl+S)</button>
+          <div class="grid3">
+            <button class="ok sm" onclick="dealCurrent(1)">发 1 级</button>
+            <button class="ok sm" onclick="dealCurrent(2)">发 2 级</button>
+            <button class="ok sm" onclick="dealCurrent(3)">发 3 级</button>
+          </div>
+          <div class="grid2">
+            <button class="sm" onclick="exportToCardDiyFolder('selected')">导出单卡到 CardDiy</button>
+            <button class="sm" onclick="exportToCardDiyFolder('all')">导出全库到 CardDiy</button>
+          </div>
+        </div>
+        <div class="muted" style="margin-top:10px;line-height:1.65;">
+          • 点「✨ 套用模板库」可一键生成常见机制再微调。<br/>
+          • 限时/持续效果（如灵气视为水势、耗灵改耗加攻、每失N防触发）可直接在出牌或 IF 内挂起，局内以统一风格状态栏实时显示剩余回合。<br/>
+          • 卡组/已用牌计数：在数值点「⚡ 缩放/高级」选「卡组中含关键词牌数」或「本场用过关键词牌次数」。
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 模板库弹窗 -->
+<div id="tplModal" class="modal-bg" onclick="if(event.target===this)closeModal('tplModal')">
+  <div class="modal">
+    <div class="modal-head">
+      <span>✨ 机制模板库（一键生成可微调积木）</span>
+      <button class="xs" onclick="closeModal('tplModal')">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div class="inline" style="margin-bottom:8px;">
+        <button class="xs on-pill" id="tplCatAll" onclick="renderTemplateModal('all')">全部</button>
+        <button class="xs" id="tplCatAtk" onclick="renderTemplateModal('atk')">攻击 / 成长</button>
+        <button class="xs" id="tplCatSus" onclick="renderTemplateModal('sus')">持续 / 特定牌联动</button>
+        <button class="xs" id="tplCatCtrl" onclick="renderTemplateModal('ctrl')">跳格 / 内伤 / 控制</button>
+        <button class="xs" id="tplCatSpec" onclick="renderTemplateModal('spec')">开局 / 炼化 / 活动</button>
+      </div>
+      <div id="tplGrid" class="tpl-grid"></div>
+    </div>
+  </div>
+</div>
+
+<!-- JSON 导入导出弹窗 -->
+<div id="jsonModal" class="modal-bg" onclick="if(event.target===this)closeModal('jsonModal')">
+  <div class="modal">
+    <div class="modal-head"><span>导入 / 导出 JSON（与 CardDiy v0.5.0 双向兼容）</span><button class="xs" onclick="closeModal('jsonModal')">关闭</button></div>
+    <div class="modal-body">
+      <div class="inline" style="margin-bottom:8px;">
+        <button class="sm" onclick="loadExportJson('selected')">载入当前卡 JSON</button>
+        <button class="sm" onclick="loadExportJson('all')">载入全库 JSON</button>
+        <button class="sm blue" onclick="copyJsonBox()">复制 JSON</button>
+      </div>
+      <textarea id="txtJsonBox" rows="15" style="width:100%;font-family:Consolas,monospace;font-size:12px;"></textarea>
+    </div>
+    <div class="modal-foot">
+      <label class="inline" style="margin-right:auto;cursor:pointer;"><input id="chkImportReplace" type="checkbox" /> 覆盖清空现有卡库</label>
+      <button class="primary" onclick="doImportJson()">导入此 JSON</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script src="constants.js"></script>
+<script src="blocks.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
