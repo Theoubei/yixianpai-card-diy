@@ -439,7 +439,7 @@ namespace CardDiy.Game
         {
             if (_specialFaceRoot != null)
             {
-                try { ProjectUtils.ReleaseAddressableInstances(_specialFaceRoot, null); } catch (Exception) { }
+                try { ProjectUtils.ReleaseAddressableInstances(_specialFaceRoot, null, detach: true); } catch (Exception) { }
                 try { UnityEngine.Object.Destroy(_specialFaceRoot.gameObject); } catch (Exception) { }
                 _specialFaceRoot = null;
             }
@@ -493,12 +493,12 @@ namespace CardDiy.Game
         {
             if (_backAnimRoot != null)
             {
-                try { ProjectUtils.ReleaseAddressableInstances(_backAnimRoot, null); } catch (Exception) { }
+                try { ProjectUtils.ReleaseAddressableInstances(_backAnimRoot, null, detach: true); } catch (Exception) { }
                 _backAnimRoot.gameObject.SetActive(false);
             }
             if (_frontAnimRoot != null)
             {
-                try { ProjectUtils.ReleaseAddressableInstances(_frontAnimRoot, null); } catch (Exception) { }
+                try { ProjectUtils.ReleaseAddressableInstances(_frontAnimRoot, null, detach: true); } catch (Exception) { }
                 _frontAnimRoot.gameObject.SetActive(false);
             }
             _activeSpineKey = "";
@@ -791,7 +791,7 @@ namespace CardDiy.Game
         {
             if (faceImg != null && activeSpineKey.Length > 0)
             {
-                try { ProjectUtils.ReleaseAddressableInstances(faceImg.transform, null); } catch (Exception) { }
+                try { ProjectUtils.ReleaseAddressableInstances(faceImg.transform, null, detach: true); } catch (Exception) { }
             }
             activeSpineKey = "";
         }
@@ -816,7 +816,7 @@ namespace CardDiy.Game
             {
                 if (_outerRoot != null)
                 {
-                    try { ProjectUtils.ReleaseAddressableInstances(_outerRoot.transform, null); } catch (Exception) { }
+                    try { ProjectUtils.ReleaseAddressableInstances(_outerRoot.transform, null, detach: true); } catch (Exception) { }
                 }
                 _nativeInstance = null;
             }
@@ -902,7 +902,7 @@ namespace CardDiy.Game
                 Image nativeIcon = FindDeepImage(go.transform, "Icon");
                 if (nativeIcon == null || _nameLabel == null || _descLabel == null)
                 {
-                    ProjectUtils.ReleaseAddressableInstances(parent, null);
+                    ProjectUtils.ReleaseAddressableInstances(parent, null, detach: true);
                     _nativeInstance = null;
                     return false;
                 }
