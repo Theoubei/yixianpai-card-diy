@@ -435,11 +435,37 @@ namespace CardDiy.Game
             return true;
         }
 
+        static void ReleaseAddressableSafe(Transform parent, GameObject exclude)
+        {
+            if (parent == null) return;
+            try
+            {
+                ProjectUtils.ReleaseAddressableInstances(parent, exclude, true);
+            }
+            catch (Exception)
+            {
+                try
+                {
+                    for (int i = parent.childCount - 1; i >= 0; i--)
+                    {
+                        Transform childTf = parent.GetChild(i);
+                        if (childTf == null) continue;
+                        GameObject child = childTf.gameObject;
+                        if (exclude != null && child == exclude) continue;
+                        child.SetActive(false);
+                        childTf.SetParent(null, false);
+                        UnityEngine.Object.Destroy(child);
+                    }
+                }
+                catch (Exception) { }
+            }
+        }
+
         void ClearSpecialFaceLayout()
         {
             if (_specialFaceRoot != null)
             {
-                try { ProjectUtils.ReleaseAddressableInstances(_specialFaceRoot, null); } catch (Exception) { }
+                ReleaseAddressableSafe(_specialFaceRoot, null);
                 try { UnityEngine.Object.Destroy(_specialFaceRoot.gameObject); } catch (Exception) { }
                 _specialFaceRoot = null;
             }
@@ -493,12 +519,12 @@ namespace CardDiy.Game
         {
             if (_backAnimRoot != null)
             {
-                try { ProjectUtils.ReleaseAddressableInstances(_backAnimRoot, null); } catch (Exception) { }
+                ReleaseAddressableSafe(_backAnimRoot, null);
                 _backAnimRoot.gameObject.SetActive(false);
             }
             if (_frontAnimRoot != null)
             {
-                try { ProjectUtils.ReleaseAddressableInstances(_frontAnimRoot, null); } catch (Exception) { }
+                ReleaseAddressableSafe(_frontAnimRoot, null);
                 _frontAnimRoot.gameObject.SetActive(false);
             }
             _activeSpineKey = "";
@@ -791,7 +817,7 @@ namespace CardDiy.Game
         {
             if (faceImg != null && activeSpineKey.Length > 0)
             {
-                try { ProjectUtils.ReleaseAddressableInstances(faceImg.transform, null); } catch (Exception) { }
+                ReleaseAddressableSafe(faceImg.transform, null);
             }
             activeSpineKey = "";
         }
@@ -816,7 +842,7 @@ namespace CardDiy.Game
             {
                 if (_outerRoot != null)
                 {
-                    try { ProjectUtils.ReleaseAddressableInstances(_outerRoot.transform, null); } catch (Exception) { }
+                    ReleaseAddressableSafe(_outerRoot.transform, null);
                 }
                 _nativeInstance = null;
             }
@@ -862,6 +888,8 @@ namespace CardDiy.Game
                 SetChildActive(go.transform, "FaceFlashImage", false);
                 SetChildActive(go.transform, "MixedCardFaceRoot", false);
                 SetChildActive(go.transform, "HoleCardFlag", false);
+                SetChildActive(go.transform, "MentorMarkFlagContainer", false);
+                SetChildActive(go.transform, "TA27FlagContainer", false);
                 SetChildActive(go.transform, "CardFace", true);
 
                 Transform cardFaceTf = FindDeep(go.transform, "CardFace");
@@ -902,7 +930,7 @@ namespace CardDiy.Game
                 Image nativeIcon = FindDeepImage(go.transform, "Icon");
                 if (nativeIcon == null || _nameLabel == null || _descLabel == null)
                 {
-                    ProjectUtils.ReleaseAddressableInstances(parent, null);
+                    ReleaseAddressableSafe(parent, null);
                     _nativeInstance = null;
                     return false;
                 }

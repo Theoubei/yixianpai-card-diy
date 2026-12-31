@@ -137,6 +137,8 @@ namespace CardDiy.Game
                 {
                     CardConfig c = all[i];
                     if (c == null || c.id <= 0 || string.IsNullOrEmpty(c.name)) continue;
+                    // 跳过 ArenaCardDiy 临时注入的自定义牌 ID 段（77000000..77999999），避免污染官方参考卡表
+                    if (c.id >= 77000000 && c.id < 78000000) continue;
                     int baseId = ResolveBaseId(c.id);
                     string key = baseId.ToString(CultureInfo.InvariantCulture);
                     CardConfig existing;

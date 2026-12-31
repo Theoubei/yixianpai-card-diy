@@ -109,52 +109,61 @@ namespace CardDiy.Game
             Canvas rootCanvas = Ui.FindRootCanvas();
             if (rootCanvas == null) return false;
 
-            _hiddenRoot = new GameObject("YxCardDiyOffscreenStudio", typeof(RectTransform), typeof(CanvasGroup));
-            _hiddenRoot.transform.SetParent(rootCanvas.transform, false);
-            _hiddenRoot.transform.SetAsFirstSibling();
-
-            RectTransform rt = _hiddenRoot.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0.5f);
-            rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = Vector2.zero;
-            rt.sizeDelta = new Vector2(900f, 520f);
-
-            // 对游戏画面完全透明且不拦截输入；CaptureTransparentPng 临时重挂到隔离画布时自动满不透明渲染
-            CanvasGroup cg = _hiddenRoot.GetComponent<CanvasGroup>();
-            cg.alpha = 0f;
-            cg.blocksRaycasts = false;
-            cg.interactable = false;
-
-            // 1. 单卡渲染容器
-            float sw = SingleCardW + SinglePad * 2f;
-            float sh = SingleCardH + SinglePad * 2f;
-            GameObject sGo = CreateCenteredChild(_hiddenRoot.transform, "SingleCaptureBox", sw, sh);
-            _singleCaptureRect = sGo.GetComponent<RectTransform>();
-            _singleView = new DiyCardView(_ctx, SingleCardW, SingleCardH);
-            _singleView.Build(sGo.transform, "SingleCard", new Vector2(SinglePad, -SinglePad));
-
-            // 2. 1/2/3 级三连渲染容器
-            float tw = TrioCardW * 3f + TrioGap * 2f + TrioPad * 2f;
-            float th = TrioCardH + TrioPad * 2f;
-            GameObject tGo = CreateCenteredChild(_hiddenRoot.transform, "TrioCaptureBox", tw, th);
-            _trioCaptureRect = tGo.GetComponent<RectTransform>();
-            for (int i = 0; i < 3; i++)
+            try
             {
-                float x = TrioPad + i * (TrioCardW + TrioGap);
-                _trioViews[i] = new DiyCardView(_ctx, TrioCardW, TrioCardH);
-                _trioViews[i].Build(tGo.transform, "TrioCard_" + (i + 1).ToString(CultureInfo.InvariantCulture), new Vector2(x, -TrioPad));
+                _hiddenRoot = new GameObject("YxCardDiyOffscreenStudio", typeof(RectTransform), typeof(CanvasGroup));
+                _hiddenRoot.transform.SetParent(rootCanvas.transform, false);
+                _hiddenRoot.transform.SetAsFirstSibling();
+
+                RectTransform rt = _hiddenRoot.GetComponent<RectTransform>();
+                rt.anchorMin = new Vector2(0.5f, 0.5f);
+                rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.anchoredPosition = Vector2.zero;
+                rt.sizeDelta = new Vector2(900f, 520f);
+
+                // 对游戏画面完全透明且不拦截输入；CaptureTransparentPng 临时重挂到隔离画布时自动满不透明渲染
+                CanvasGroup cg = _hiddenRoot.GetComponent<CanvasGroup>();
+                cg.alpha = 0f;
+                cg.blocksRaycasts = false;
+                cg.interactable = false;
+
+                // 1. 单卡渲染容器
+                float sw = SingleCardW + SinglePad * 2f;
+                float sh = SingleCardH + SinglePad * 2f;
+                GameObject sGo = CreateCenteredChild(_hiddenRoot.transform, "SingleCaptureBox", sw, sh);
+                _singleCaptureRect = sGo.GetComponent<RectTransform>();
+                _singleView = new DiyCardView(_ctx, SingleCardW, SingleCardH);
+                _singleView.Build(sGo.transform, "SingleCard", new Vector2(SinglePad, -SinglePad));
+
+                // 2. 1/2/3 级三连渲染容器
+                float tw = TrioCardW * 3f + TrioGap * 2f + TrioPad * 2f;
+                float th = TrioCardH + TrioPad * 2f;
+                GameObject tGo = CreateCenteredChild(_hiddenRoot.transform, "TrioCaptureBox", tw, th);
+                _trioCaptureRect = tGo.GetComponent<RectTransform>();
+                for (int i = 0; i < 3; i++)
+                {
+                    float x = TrioPad + i * (TrioCardW + TrioGap);
+                    _trioViews[i] = new DiyCardView(_ctx, TrioCardW, TrioCardH);
+                    _trioViews[i].Build(tGo.transform, "TrioCard_" + (i + 1).ToString(CultureInfo.InvariantCulture), new Vector2(x, -TrioPad));
+                }
+
+                // 3. 纯净原版立绘提取节点
+                GameObject artGo = CreateCenteredChild(_hiddenRoot.transform, "ArtExtractBox", 256f, 256f);
+                _artExtractRect = artGo.GetComponent<RectTransform>();
+                _artExtractImage = artGo.AddComponent<Image>();
+                _artExtractImage.color = Color.white;
+                _artExtractImage.preserveAspect = true;
+                _artExtractImage.raycastTarget = false;
+
+                return true;
             }
-
-            // 3. 纯净原版立绘提取节点
-            GameObject artGo = CreateCenteredChild(_hiddenRoot.transform, "ArtExtractBox", 256f, 256f);
-            _artExtractRect = artGo.GetComponent<RectTransform>();
-            _artExtractImage = artGo.AddComponent<Image>();
-            _artExtractImage.color = Color.white;
-            _artExtractImage.preserveAspect = true;
-            _artExtractImage.raycastTarget = false;
-
-            return true;
+            catch (Exception ex)
+            {
+                if (_ctx != null) _ctx.Log.Warn("离屏渲染工作台初始化失败：" + ex.Message);
+                Dispose();
+                return false;
+            }
         }
 
         public void RequestRenderCard(DiyCard card, bool trio, bool saveToDisk, float scale, Action<StudioCaptureResult> onComplete)
